@@ -27,6 +27,9 @@ python3 -m unittest discover -s desktop -v
 
 ### Desktop app
 
+For a first test, choose **Keyboard** on the desktop and **4K** on the phone.
+Hold and release **D**; the preview should show **D pressed**, then **D released**.
+
 Open the **OpenController** desktop app. If you're running the source instead,
 use a Python installation with Tk:
 
@@ -35,7 +38,7 @@ python3 desktop/open_controller_gui.py
 ```
 
 1. Plug in and unlock your iPhone, then open OpenController on it.
-2. Select **Keyboard** (default), **Gamepad** (experimental), **Trackpad**,
+2. Select **Keyboard**, **Gamepad** (experimental), **Trackpad**,
    **Tablet**, or **MIDI**. The source app offers Trackpad on macOS, Windows
    and Linux. Tablet is available on macOS and Windows. MIDI is Mac-only.
    Choose the matching phone mode for Gamepad, Trackpad or Tablet; MIDI uses

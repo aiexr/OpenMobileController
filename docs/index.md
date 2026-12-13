@@ -1,6 +1,6 @@
 # OpenController handbook
 
-The editor and file format are still in design. These pages describe the first intended workflow, not features you can use today.
+[First USB test](usb-quickstart.md) covers the working connection path. The layout editor and file format below are still in design.
 
 - [Layout editor](layout-editor.md): make a layout, bind it, and test it.
 - [Layout files](layout-files.md): how layouts are stored and shared.

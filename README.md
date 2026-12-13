@@ -4,7 +4,7 @@
 
 A wired controller for iPhone and iPad, built for low-latency input.
 
-[Desktop releases](https://github.com/aiexr/OpenController/releases) · [Build the iOS app](ios/README.md#build) · [Desktop setup](desktop/README.md)
+[First USB test](docs/usb-quickstart.md) · [Desktop releases](https://github.com/aiexr/OpenController/releases) · [Build the iOS app](ios/README.md#build)
 
 <p align="center">
   <img src="docs/media/ios-4k.png" width="820" alt="OpenController's iPhone 4K layout with four rhythm pads labeled D, F, J, and K">
@@ -12,9 +12,10 @@ A wired controller for iPhone and iPad, built for low-latency input.
 
 ## Get started
 
-1. Open the desktop app and connect your unlocked iPhone or iPad over USB. Follow [desktop setup](desktop/README.md) to install the separate `iproxy` helper.
-2. Choose matching modes in both apps. Keyboard offers 4K, 7K, Taiko, IIDX and SDVX layouts; Trackpad and Tablet need their matching phone modes.
-3. Enter the on-screen pairing code and try a few presses in **Test Input**. Choose **Enable** when you're ready for OpenController to send input to the app in front.
+For a first test, choose **Keyboard** on the desktop and **4K** on the iPhone.
+Enter the phone's six-digit code, click **Test Input**, and hold and release
+**D**. Look for **D pressed**, then **D released**. This never sends input to
+other apps. [USB helper setup, build matching, and a no-phone check](docs/usb-quickstart.md).
 
 <p align="center">
   <img src="docs/media/desktop-macos.png" width="392" alt="OpenController Mac desktop preview in Keyboard mode, with a pairing field and Test Input and Enable Keyboard buttons">
@@ -22,13 +23,11 @@ A wired controller for iPhone and iPad, built for low-latency input.
 
 ## Compatibility
 
-The iOS app needs iOS 16+ and is currently in internal beta. You can also [build it from source](ios/README.md#build).
-
-| Desktop build | Input modes |
-| --- | --- |
-| macOS, Apple silicon | Keyboard; Trackpad, Tablet and MIDI previews |
-| Windows, x64 | Keyboard |
-| Linux, x64 | Keyboard |
+The iPhone app requires iOS 16+ and is in internal beta, not a public
+TestFlight download. If you don't have it, [build it in Xcode](ios/README.md#build).
+Earlier Windows/Linux downloads and older phone builds use explicit matching
+modes. **Follow iPhone** requires support on both ends and is preview-only.
+See the [build matrix](docs/usb-quickstart.md#match-the-builds).
 
 OpenController sends software input through a desktop companion; it does not act as a USB keyboard. Games can handle software input differently. See [desktop setup](desktop/README.md) for permissions and platform requirements.
 
