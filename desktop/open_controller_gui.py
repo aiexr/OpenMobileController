@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import ExitStack, contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import os
 import platform
 import shutil
 import socket
@@ -13,7 +14,7 @@ from threading import Event, Lock
 import time
 
 from open_controller import (
-    DEFAULT_PORT, LOOPBACK, MIDI_PAD_OFFSETS, PAIR_TIMEOUT, PAIR_TOKEN, ProtocolError,
+    DEFAULT_PORT, LOOPBACK, MIDI_PAD_OFFSETS, PAIR_TOKEN, InputAccessError, ProtocolError,
     live_keyboard, mac_midi, mac_pointer, request_mac_keyboard_access, run_pointer_session, run_session,
 )
 
@@ -22,13 +23,38 @@ class Cancelled(Exception):
     """The user stopped the session."""
 
 
+def usb_setup_hint(host: str) -> str:
+    if host == "Darwin":
+        return "USB helper not found. Run brew install libusbmuxd in Terminal, or use an existing local USB helper."
+    return "USB helper not found. Install iproxy, or use an existing local USB helper on port 47823."
+
+
+def session_status_after(session: DesktopSession, error: Exception | None) -> str:
+    if session.cancel.is_set() or isinstance(error, Cancelled):
+        return "Disconnected."
+    if isinstance(error, InputAccessError):
+        return "Live input needs Accessibility permission. Choose Allow Input Control, or use Test Input without permission."
+    if not session.paired.is_set() and (
+        isinstance(error, ProtocolError) or (session.usb_connected.is_set() and isinstance(error, OSError))
+    ):
+        mode = {"keyboard": "a button layout", "midi": "a button layout", "trackpad": "Trackpad", "tablet": "Tablet"}[session.mode]
+        return f"No pairing response. Unlock your iPhone, open {mode} in OpenController, and check the six-digit code and USB cable."
+    if session.paired.is_set() and (error is None or isinstance(error, ConnectionError)):
+        return "iPhone disconnected. Unlock it, check the cable, and reconnect."
+    if isinstance(error, TimeoutError) and session.paired.is_set():
+        return "The iPhone stopped responding. Bring OpenController to the front and reconnect."
+    if error:
+        return str(error)
+    return "Disconnected."
+
+
 def find_proxy() -> str | None:
     command = shutil.which("iproxy")
     if command:
         return command
     if platform.system() == "Darwin":
         for path in ("/opt/homebrew/bin/iproxy", "/usr/local/bin/iproxy"):
-            if Path(path).is_file():
+            if Path(path).is_file() and os.access(path, os.X_OK):
                 return path
     return None
 
@@ -57,7 +83,7 @@ def usb_route(cancel: Event, *, manual: bool):
         return
     program = find_proxy()
     if not program:
-        raise OSError("USB helper not found. On Mac, install libusbmuxd with Homebrew. If a proxy is already running, select Use existing USB helper.")
+        raise OSError(usb_setup_hint(platform.system()))
     if cancel.is_set():
         raise Cancelled
     port = unused_port()
@@ -83,7 +109,9 @@ def connect(port: int, proxy, cancel: Event) -> socket.socket:
             return socket.create_connection((LOOPBACK, port), timeout=0.75)
         except ConnectionRefusedError:
             if proxy is None or time.monotonic() >= end:
-                raise OSError("Could not reach the USB helper. Check the cable and that OpenController is open on your phone.") from None
+                if proxy is None:
+                    raise OSError("Could not reach the USB helper on port 47823. Start your helper or turn off Use existing USB helper.") from None
+                raise OSError("Could not reach the USB helper after starting it. Check your iproxy installation.") from None
             cancel.wait(0.045)
 
 
@@ -96,6 +124,7 @@ class DesktopSession:
         self.manual = manual
         self.cancel = Event()
         self.paired = Event()
+        self.usb_connected = Event()
         self._lock = Lock()
         self._socket: socket.socket | None = None
         self._last: tuple[str, bool] | None = None
@@ -137,6 +166,7 @@ class DesktopSession:
                 self._socket = conn
             try:
                 conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                self.usb_connected.set()
 
                 posted: set[str] = set()
 
@@ -205,7 +235,7 @@ def main() -> int:
     frame.columnconfigure(0, weight=1)
 
     code = tk.StringVar()
-    status = tk.StringVar(value="Not connected")
+    status = tk.StringVar(value="Not connected" if find_proxy() else usb_setup_hint(platform.system()))
     last = tk.StringVar(value="No input yet")
     manual = tk.BooleanVar(value=False)
     host = platform.system()
@@ -254,10 +284,13 @@ def main() -> int:
             stop_button.state(["disabled"])
 
     def request_access() -> None:
-        if request_mac_keyboard_access():
-            status.set("Input control is already allowed.")
-        else:
-            status.set("Enable the app or its launcher in System Settings → Privacy & Security → Accessibility, then try again.")
+        try:
+            if request_mac_keyboard_access():
+                status.set("Input control is already allowed.")
+                return
+        except OSError:
+            pass
+        status.set("Enable the app or its launcher in System Settings → Privacy & Security → Accessibility, then try again.")
 
     def refresh() -> None:
         nonlocal session, future
@@ -271,21 +304,8 @@ def main() -> int:
                 name = f"MIDI note {48 + MIDI_PAD_OFFSETS[key]}" if session.mode == "midi" else key.removeprefix("Key")
                 last.set(f"{name} {'pressed' if down else 'released'}")
             if future.done():
-                reason = "Disconnected"
-                try:
-                    future.result()
-                    if not session.cancel.is_set() and not session.paired.is_set():
-                        reason = "Phone unavailable. Unlock it, open OpenController and check the USB cable."
-                except Cancelled:
-                    pass
-                except (OSError, ValueError, ProtocolError) as exc:
-                    if not session.cancel.is_set():
-                        if not session.paired.is_set() and isinstance(exc, ProtocolError):
-                            reason = "Could not pair. Verify the code, cable and that OpenController stays open on your iPhone."
-                        else:
-                            reason = str(exc)
-                except Exception as exc:
-                    reason = f"Session stopped: {exc}"
+                error = future.exception()
+                reason = session_status_after(session, error)
                 if session.paired.is_set():
                     code.set("")
                 session, future = None, None
@@ -299,6 +319,8 @@ def main() -> int:
                     "midi": "MIDI on. Enable OpenController MIDI in your DAW.",
                 }
                 status.set(ready[session.mode] if session.live else "Connected for testing. No input will be sent.")
+            elif session.usb_connected.is_set() and not session.cancel.is_set():
+                status.set("USB helper connected. Waiting for the iPhone…")
         if closing and future is None:
             root.destroy()
         else:

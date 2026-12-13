@@ -106,3 +106,43 @@ class DesktopSessionTests(TestCase):
         self.assertEqual(errors, [])
         conn.shutdown.assert_called_once_with(socket.SHUT_RDWR)
         self.assertEqual(posted, [("KeyD", True), ("KeyF", True), ("KeyF", False), ("KeyD", False)])
+
+    def test_phone_rejection_suggests_matching_mode_and_code(self):
+        session = gui.DesktopSession(live=False, manual=True, mode="trackpad")
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.recv.return_value = b""  # Proxy accepts TCP but phone rejects before OK.
+        with mock.patch.object(gui, "connect", return_value=conn):
+            with self.assertRaises(gui.ProtocolError) as caught:
+                session.run("012345")
+        conn.sendall.assert_called_once_with(b"OC2 012345\n")
+        self.assertTrue(session.usb_connected.is_set())
+        self.assertFalse(session.paired.is_set())
+        message = gui.session_status_after(session, caught.exception)
+        self.assertIn("open Trackpad", message)
+        self.assertIn("six-digit code", message)
+
+    def test_successful_pair_closes_and_surfaces_disconnect(self):
+        session = gui.DesktopSession(live=False, manual=True)
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.recv.side_effect = [b"OK\nD KeyA\n", b""]
+        with mock.patch.object(gui, "connect", return_value=conn):
+            session.run("012345")
+        conn.sendall.assert_called_once_with(b"OC1 012345\n")
+        self.assertTrue(session.paired.is_set())
+        self.assertEqual(session.last_edge(), ("KeyA", False))
+        self.assertIn("iPhone disconnected", gui.session_status_after(session, None))
+        self.assertIn("stopped responding", gui.session_status_after(session, TimeoutError()))
+
+    def test_access_block_points_to_test_input(self):
+        session = gui.DesktopSession(live=True, manual=False)
+        hint = gui.session_status_after(session, gui.InputAccessError())
+        self.assertIn("Accessibility", hint)
+        self.assertIn("Test Input", hint)
+        session.stop()
+        self.assertEqual(gui.session_status_after(session, gui.InputAccessError()), "Disconnected.")
+
+    def test_missing_helper_directions_do_not_require_gui(self):
+        self.assertIn("brew install libusbmuxd", gui.usb_setup_hint("Darwin"))
+        self.assertIn("port 47823", gui.usb_setup_hint("Windows"))

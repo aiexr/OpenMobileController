@@ -37,6 +37,10 @@ class ProtocolError(Exception):
     """Invalid or unauthenticated input."""
 
 
+class InputAccessError(OSError):
+    """The user has not granted OS input-posting access."""
+
+
 class Frames:
     def __init__(self, connection: socket.socket):
         self.connection = connection
@@ -224,7 +228,7 @@ def mac_pointer() -> PointerEmit:
         fn = getattr(library, name)
         fn.argtypes, fn.restype = args, ret
     if not cg.CGPreflightPostEventAccess():
-        raise OSError("macOS has not granted this process permission to post input events.")
+        raise InputAccessError("macOS has not granted this process permission to post input events.")
     # CGEventTypes.h and IOKit hidsystem/IOLLEvent.h.
     down_up_drag = {"MouseL": (1, 2, 6, 0), "MouseR": (3, 4, 7, 1)}
     # AppKit supplies the time limit, but does not publish a position threshold.
@@ -350,7 +354,7 @@ def mac_keyboard() -> Emit:
     cg.CGPreflightPostEventAccess.argtypes = []
     cg.CGPreflightPostEventAccess.restype = ctypes.c_bool
     if not cg.CGPreflightPostEventAccess():
-        raise OSError("macOS has not granted this process permission to post input events.")
+        raise InputAccessError("macOS has not granted this process permission to post input events.")
     cg.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
     cg.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
     cg.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
