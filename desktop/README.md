@@ -220,3 +220,14 @@ not needed for MIDI. Neither mode configures IAC or other system MIDI routes.
   use the source instructions above. Neither package installs USB helpers or changes
   permissions. The hosted release build checks GUI startup; that is not a
   physical USB or gameplay test.
+
+### Verify a Follow iPhone download before shipping
+
+Build from the exact reviewed commit on each native runner using
+`open-controller-desktop.yml`. The Windows and Linux smoke tests launch the
+actual packaged GUI and verify that Follow iPhone is the default, live output
+is disabled in that mode, and explicit Keyboard still exposes its Enable
+button without sending any keys. The portable monitor smoke test exercises the
+synthetic mode switch and reconnect path. Check `BuildCommit.txt` in each
+artifact against the intended commit. This does not exercise real USB or
+operating-system input.

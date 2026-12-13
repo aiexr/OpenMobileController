@@ -87,7 +87,7 @@ jobs:
             throw "OpenController.exe startup timed out"
           }
           if ($process.ExitCode -ne 0 -or -not (Test-Path $stamp) -or (Get-Content $stamp) -ne "OK") {
-            throw "The packaged Windows GUI did not launch successfully."
+            throw "The Windows package did not pass its Follow iPhone startup and mode checks."
           }
       - name: Launch packaged Linux GUI
         if: runner.os == 'Linux'
@@ -102,19 +102,20 @@ jobs:
           cp desktop/README.md bundle/Desktop.md
           cp LICENSE bundle/LICENSE
           cp COPYING.GPL bundle/COPYING.GPL
+          git rev-parse HEAD > bundle/BuildCommit.txt
           mkdir -p release
           if [[ "$HOST" == "Windows" ]]; then
             cp bundle/OpenController.exe release/OpenController-Windows-x64.exe
-            cp bundle/{Desktop.md,LICENSE,COPYING.GPL} release/
+            cp bundle/{Desktop.md,LICENSE,COPYING.GPL,BuildCommit.txt} release/
           elif [[ "$HOST" == "Linux" ]]; then
-            tar -czf release/OpenController-Linux-x64.tar.gz -C bundle OpenController Desktop.md LICENSE COPYING.GPL
+            tar -czf release/OpenController-Linux-x64.tar.gz -C bundle OpenController Desktop.md LICENSE COPYING.GPL BuildCommit.txt
           else
             test -d bundle/OpenController.app/Contents/MacOS
             codesign --verify --deep --strict bundle/OpenController.app
             mkdir -p release/macos-staging
             ditto bundle/OpenController.app release/macos-staging/OpenController.app
             ln -s /Applications release/macos-staging/Applications
-            cp bundle/{Desktop.md,LICENSE,COPYING.GPL} release/macos-staging/
+            cp bundle/{Desktop.md,LICENSE,COPYING.GPL,BuildCommit.txt} release/macos-staging/
             hdiutil create -volname OpenController -srcfolder release/macos-staging \
               -format UDZO release/OpenController-macOS-arm64.dmg
             hdiutil verify release/OpenController-macOS-arm64.dmg
