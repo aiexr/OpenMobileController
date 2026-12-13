@@ -106,15 +106,22 @@ def run_session(
 ) -> None:
     if not PAIR_TOKEN.fullmatch(token):
         raise ValueError("Pairing code must contain exactly six digits.")
-    reader, keys = Frames(connection), Keys(emit)
+    reader = Frames(connection)
     connection.settimeout(PAIR_TIMEOUT)
     connection.sendall(f"OC1 {token}\n".encode("ascii"))
     if reader.read(PAIR_TIMEOUT) != b"OK":
         raise ProtocolError("Pairing rejected; check the code shown on the phone.")
+    if on_paired is not None:
+        on_paired()
+    read_keyboard_frames(reader.read, emit, idle_timeout=idle_timeout)
+
+
+def read_keyboard_frames(
+    read: Callable[[float], bytes | None], emit: Emit, *, idle_timeout: float = 15.0,
+) -> None:
+    keys = Keys(emit)
     try:
-        if on_paired is not None:
-            on_paired()
-        while (frame := reader.read(idle_timeout)) is not None:
+        while (frame := read(idle_timeout)) is not None:
             if frame == b"P":
                 continue
             if frame == b"R":
@@ -157,15 +164,21 @@ def run_pointer_session(
     if not PAIR_TOKEN.fullmatch(token) or mode not in ("trackpad", "tablet"):
         raise ValueError("Pointer pairing requires a six-digit code and one pointer mode.")
     reader = Frames(connection)
-    buttons = Keys(lambda button, down: emit(button, int(down), 0))
     connection.settimeout(PAIR_TIMEOUT)
     connection.sendall(f"OC2 {token}\n".encode("ascii"))
     if reader.read(PAIR_TIMEOUT) != b"OK":
         raise ProtocolError("Pointer pairing rejected; check the code and selected mode.")
+    if on_paired is not None:
+        on_paired()
+    read_pointer_frames(reader.read, mode, emit, idle_timeout=idle_timeout)
+
+
+def read_pointer_frames(
+    read: Callable[[float], bytes | None], mode: str, emit: PointerEmit, *, idle_timeout: float = 15.0,
+) -> None:
+    buttons = Keys(lambda button, down: emit(button, int(down), 0))
     with _pointer_cleanup(buttons.release):
-        if on_paired is not None:
-            on_paired()
-        while (frame := reader.read(idle_timeout)) is not None:
+        while (frame := read(idle_timeout)) is not None:
             if frame == b"P":
                 continue
             if frame == b"R":

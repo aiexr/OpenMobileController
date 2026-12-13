@@ -190,20 +190,23 @@ final class ControllerTransport {
                 return
             }
             self.incoming.append(data)
-            guard self.incoming.count <= expected.count, expected.starts(with: self.incoming) else {
-                self.disconnect(connection, badCode: true)
-                return
-            }
-            guard self.incoming.count == expected.count else {
+            let response: String
+            switch self.mode.pairing(self.incoming, code: self.code) {
+            case .waiting:
                 self.receiveCode(connection)
                 return
+            case .rejected:
+                self.disconnect(connection, badCode: true)
+                return
+            case .accepted(let reply):
+                response = reply
             }
 
             self.pairTimeout?.cancel()
             self.pairTimeout = nil
             // Queue OK first, so even touches handled immediately afterward
             // cannot overtake the handshake in the TCP stream.
-            self.write("OK\n", to: connection)
+            self.write(response, to: connection)
             self.publish(.connected, "USB companion connected")
             self.startHeartbeat()
             self.watchForClose(connection)

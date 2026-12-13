@@ -8,6 +8,17 @@ enum PointerGeometryTests {
         precondition(PointerMode.trackpad.greeting(code: "001234") == "OC2 001234\n")
         precondition(PointerMode.tablet.greeting(code: "001234") == "OC2 001234\n")
         precondition(PointerMode.gamepad.greeting(code: "001234") == "OCG 001234\n")
+        for (mode, label): (PointerMode, String) in [(.keyboard, "keyboard"), (.trackpad, "trackpad"), (.tablet, "tablet"), (.gamepad, "gamepad")] {
+            let request = Data("OCA 001234\n".utf8)
+            for count in 0..<request.count {
+                precondition(mode.pairing(Data(request.prefix(count)), code: "001234") == .waiting)
+            }
+            precondition(mode.pairing(request, code: "001234") == .accepted("OK \(label)\n"))
+            precondition(mode.pairing(Data("OCA 001235\n".utf8), code: "001234") == .rejected)
+            precondition(mode.pairing(request + Data("P\n".utf8), code: "001234") == .rejected)
+            precondition(mode.pairing(Data(mode.greeting(code: "001234").utf8), code: "001234") == .accepted("OK\n"))
+        }
+
         precondition(GamepadFrame.button(.left, true).wire == "B LEFT 1\n")
         precondition(GamepadFrame.button(.a, false).wire == "B A 0\n")
         precondition(GamepadFrame.stick(.right, SIMD2(-40000, 40000)).wire == "J R -32767 32767\n")

@@ -13,6 +13,27 @@ enum PointerMode: Equatable {
     }
 
     func greeting(code: String) -> String { "\(protocolName) \(code)\n" }
+
+    private var previewName: String {
+        switch self {
+        case .keyboard: return "keyboard"
+        case .trackpad: return "trackpad"
+        case .tablet: return "tablet"
+        case .gamepad: return "gamepad"
+        }
+    }
+
+    enum Pairing: Equatable { case waiting, rejected, accepted(String) }
+
+    // Auto discovery is authenticated by the same code as explicit pairing.
+    // Never return the selected mode, or start the input stream, on a prefix.
+    func pairing(_ received: Data, code: String) -> Pairing {
+        let exact = Data(greeting(code: code).utf8)
+        let auto = Data("OCA \(code)\n".utf8)
+        if received == exact { return .accepted("OK\n") }
+        if received == auto { return .accepted("OK \(previewName)\n") }
+        return exact.starts(with: received) || auto.starts(with: received) ? .waiting : .rejected
+    }
 }
 
 enum GamepadButton: String, CaseIterable {

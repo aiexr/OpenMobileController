@@ -167,9 +167,15 @@ def run_gamepad_session(
     if lines.read(PAIR_TIMEOUT) != b"OK":
         raise ProtocolError("Pairing failed. Check the code and select Gamepad on the phone.")
     with output() as emit:
-        while (line := lines.read(idle_timeout)) is not None and line != b"R":
-            if line != b"P":
-                emit(parse_event(line))
+        read_gamepad_frames(lines.read, emit, idle_timeout=idle_timeout)
+
+
+def read_gamepad_frames(
+    read: Callable[[float], bytes | None], emit: Callable[[Event], None], *, idle_timeout: float = 15.0,
+) -> None:
+    while (line := read(idle_timeout)) is not None and line != b"R":
+        if line != b"P":
+            emit(parse_event(line))
 
 
 def main(argv: list[str] | None = None) -> int:
