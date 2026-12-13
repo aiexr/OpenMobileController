@@ -8,7 +8,6 @@ Turn your iPhone or iPad into a wired controller. Start with four rhythm pads, s
 
 <p align="center">
   <img src="docs/media/ios-4k.png" width="820" alt="OpenController's iPhone 4K layout with four rhythm pads labeled D, F, J, and K">
-  <br><sub>4K on iPhone · simulator capture</sub>
 </p>
 
 ## Get started
@@ -19,7 +18,6 @@ Turn your iPhone or iPad into a wired controller. Start with four rhythm pads, s
 
 <p align="center">
   <img src="docs/media/desktop-macos.png" width="392" alt="OpenController Mac desktop preview in Keyboard mode, with a pairing field and Test Input and Enable Keyboard buttons">
-  <br><sub>Desktop preview on macOS</sub>
 </p>
 
 ## Compatibility
