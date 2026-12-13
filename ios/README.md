@@ -67,3 +67,7 @@ swiftc Sources/PointerGeometry.swift Tests/PointerGeometryTests.swift -o "$out/p
 ## Tap haptics
 
 Open the layout menu and select **Tap haptics**. Turn on **Enabled** and choose Light, Medium, or Firm. Each layout remembers its own settings, and haptics are off by default. Feedback is for deliberate presses, including a Trackpad click or a Tablet pen-down, not every movement, held repeat, or slide crossing. iOS controls whether the device can play the feedback.
+
+### Gyro Aim (Trackpad)
+
+In Trackpad mode open **Gyro Aim** from the layout menu, enable it, and choose Low, Normal, or High sensitivity. It is off by default. Pair with the desktop, then hold **Hold to aim** and rotate the phone in landscape. Lift to stop. Touch, scroll, and drag continue to work. Device motion is only sampled while you hold the button in a connected foreground session. The desktop receives the usual relative pointer moves, not raw motion data. Physical direction and feel are not covered by the deterministic tests.

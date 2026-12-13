@@ -60,6 +60,18 @@ enum PointerGeometryTests {
         precondition(PointerFrame.tabletPosition(point(200, 60), in: inset) == .absolute(9999, 0))
         let clamped = TabletArea(width: 0, height: 2, horizontal: -1, vertical: 3).frame(in: bounds)
         precondition(clamped == CGRect(x: 10, y: 20, width: 15, height: 200))
+        var gyro = GyroCursorMotion()
+        let gravity = SIMD3<Double>(0, 0, -1)
+        let sample = SIMD3<Double>(0, 1, 1)
+        precondition(gyro.update(time: 0, rotation: sample, gravity: gravity, screenRight: 1, sensitivity: 1) == nil)
+        precondition(gyro.update(time: 1.0 / 60, rotation: sample, gravity: gravity, screenRight: 1, sensitivity: 1) == .move(9, 9))
+        precondition(gyro.update(time: 2.0 / 60, rotation: sample, gravity: gravity, screenRight: -1, sensitivity: 1) == nil)
+        precondition(gyro.update(time: 3.0 / 60, rotation: sample, gravity: gravity, screenRight: -1, sensitivity: 1) == .move(9, -9))
+        precondition(gyro.update(time: 1, rotation: sample, gravity: gravity, screenRight: -1, sensitivity: 1) == nil)
+        precondition(gyro.update(time: 1.02, rotation: .zero, gravity: gravity, screenRight: -1, sensitivity: 1) == nil)
+        let large = SIMD3<Double>(0, 1_000, 1_000)
+        precondition(gyro.update(time: 1.06, rotation: large, gravity: gravity, screenRight: -1, sensitivity: 2) == .move(160, -160))
+        precondition(gyro.update(time: 1.08, rotation: sample, gravity: .zero, screenRight: -1, sensitivity: 1) == nil)
         print("Pointer protocol, trackpad tap/scroll and configurable tablet geometry tests passed.")
     }
 }

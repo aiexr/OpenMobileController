@@ -148,6 +148,7 @@ final class ControllerViewController: UIViewController {
         pointer.onFrame = { [weak self] frame in self?.transport.pointerFrame(frame) }
         transport.onStatus = { [weak self] message, connected in
             guard let self else { return }
+            self.pointer.connected = connected
             self.status.text = message
             self.status.textColor = connected ? self.view.tintColor : .secondaryLabel
             if connected != self.wasConnected {
@@ -158,6 +159,9 @@ final class ControllerViewController: UIViewController {
             }
         }
 
+        pointer.gyroEnabled = UserDefaults.standard.bool(forKey: "gyroAimEnabled")
+        let sensitivity = UserDefaults.standard.double(forKey: "gyroAimSensitivity")
+        pointer.gyroSensitivity = sensitivity > 0 ? sensitivity : 1
         applyLayout(index: 0)
     }
 
@@ -253,6 +257,22 @@ final class ControllerViewController: UIViewController {
             }
         }
         actions.append(makeHapticMenu())
+        if selectedLayout == 5 {
+            let enabled = pointer.gyroEnabled
+            let toggle = UIAction(title: "Enabled", state: enabled ? .on : .off) { [weak self] _ in
+                UserDefaults.standard.set(!enabled, forKey: "gyroAimEnabled")
+                self?.pointer.gyroEnabled = !enabled
+                self?.updateLayoutMenu()
+            }
+            let levels = [("Low", 0.65), ("Normal", 1.0), ("High", 1.5)].map { title, value in
+                UIAction(title: title, state: pointer.gyroSensitivity == value ? .on : .off) { [weak self] _ in
+                    UserDefaults.standard.set(value, forKey: "gyroAimSensitivity")
+                    self?.pointer.gyroSensitivity = value
+                    self?.updateLayoutMenu()
+                }
+            }
+            actions.append(UIMenu(title: enabled ? "Gyro Aim: On" : "Gyro Aim: Off", children: [toggle] + levels))
+        }
         if selectedLayout == 3 {
             let right = UserDefaults.standard.bool(forKey: "iidxScratchRight")
             actions += [UIAction(title: right ? "Turntable: Move Left" : "Turntable: Move Right") { [weak self] _ in

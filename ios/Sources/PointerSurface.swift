@@ -1,4 +1,5 @@
 import UIKit
+import CoreMotion
 
 final class PointerSurface: UIView {
     var onFrame: ((PointerFrame) -> Void)?
@@ -9,6 +10,7 @@ final class PointerSurface: UIView {
         didSet {
             clear(emit: false)
             dragButton.isHidden = mode != .trackpad
+            refreshAimButton()
             tabletSettings.isHidden = mode != .tablet
             areaOutline.isHidden = mode != .tablet
             setNeedsLayout()
@@ -17,6 +19,18 @@ final class PointerSurface: UIView {
 
     private let area = PointerTouchArea()
     private let dragButton = PointerButton(type: .system)
+    private let aimButton = PointerButton(type: .system)
+    private lazy var motionManager = CMMotionManager()
+    private var gyroMotion = GyroCursorMotion()
+    private var motionToken = 0
+    private var aiming = false
+    var gyroSensitivity = 1.0
+    var gyroEnabled = false {
+        didSet { if oldValue != gyroEnabled { refreshAimButton() } }
+    }
+    var connected = false {
+        didSet { if oldValue != connected { refreshAimButton() } }
+    }
     private let tabletSettings = UIButton(type: .system)
     private let areaOutline = UIView()
     private(set) var tabletArea: TabletArea = {
@@ -72,6 +86,16 @@ final class PointerSurface: UIView {
         }
         dragButton.isHidden = true
         addSubview(dragButton)
+        aimButton.setTitle("Hold to aim", for: .normal)
+        aimButton.titleLabel?.font = .preferredFont(forTextStyle: .subheadline)
+        aimButton.backgroundColor = .secondarySystemBackground
+        aimButton.layer.cornerRadius = 12
+        aimButton.accessibilityHint = "Hold while rotating the phone to move the cursor."
+        aimButton.onChange = { [weak self] down in
+            if down { self?.startAim() } else { self?.stopAim() }
+        }
+        aimButton.isHidden = true
+        addSubview(aimButton)
     }
 
     required init?(coder: NSCoder) { fatalError("Storyboard initialization is not supported") }
@@ -80,16 +104,62 @@ final class PointerSurface: UIView {
         super.layoutSubviews()
         let footer = mode == .keyboard ? 0 : min(55, bounds.height * 0.35)
         let nextArea = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - footer))
-        if area.frame != nextArea, area.isTracking || dragButton.pressed {
+        if area.frame != nextArea, area.isTracking || dragButton.pressed || aimButton.pressed {
             clear(emit: true)
         }
         area.frame = nextArea
         areaOutline.frame = tabletArea.frame(in: area.bounds)
-        let width = min(176, bounds.width)
+        let width = min(176, aimButton.isHidden ? bounds.width : max(0, (bounds.width - 8) / 2))
         let rect = CGRect(x: (bounds.width - width) / 2, y: max(0, bounds.height - footer + 6),
                           width: width, height: max(0, footer - 6))
-        dragButton.frame = rect
+        dragButton.frame = aimButton.isHidden ? rect : rect.offsetBy(dx: -(width + 8) / 2, dy: 0)
+        aimButton.frame = rect.offsetBy(dx: (width + 8) / 2, dy: 0)
         tabletSettings.frame = rect
+    }
+
+    private func refreshAimButton() {
+        let visible = mode == .trackpad && gyroEnabled
+        aimButton.isHidden = !visible
+        aimButton.isEnabled = visible && connected && motionManager.isDeviceMotionAvailable
+        if visible {
+            aimButton.setTitle(motionManager.isDeviceMotionAvailable ? "Hold to aim" : "Gyro unavailable", for: .normal)
+        }
+        if !aimButton.isEnabled { stopAim(); aimButton.clear() }
+        setNeedsLayout()
+    }
+
+    private func startAim() {
+        guard !aiming, gyroEnabled, connected, mode == .trackpad, motionManager.isDeviceMotionAvailable else { return }
+        aiming = true
+        motionToken &+= 1
+        let token = motionToken
+        gyroMotion = GyroCursorMotion()
+        motionManager.deviceMotionUpdateInterval = 1 / 60
+        motionManager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: .main) { [weak self] data, error in
+            guard let self, self.aiming, token == self.motionToken,
+                  self.connected, self.mode == .trackpad, self.aimButton.pressed else { return }
+            guard error == nil, let data else { self.stopAim(); self.aimButton.clear(); return }
+            let orientation = self.window?.windowScene?.interfaceOrientation
+            guard orientation == .landscapeLeft || orientation == .landscapeRight else {
+                self.gyroMotion = GyroCursorMotion()
+                return
+            }
+            let r = data.rotationRate
+            let g = data.gravity
+            if let frame = self.gyroMotion.update(time: data.timestamp,
+                rotation: SIMD3(r.x, r.y, r.z), gravity: SIMD3(g.x, g.y, g.z),
+                screenRight: orientation == .landscapeLeft ? -1 : 1, sensitivity: self.gyroSensitivity) {
+                self.onFrame?(frame)
+            }
+        }
+    }
+
+    private func stopAim() {
+        guard aiming else { return }
+        aiming = false
+        motionToken &+= 1
+        motionManager.stopDeviceMotionUpdates()
+        gyroMotion = GyroCursorMotion()
     }
 
     @objc private func configureTabletArea() {
@@ -114,6 +184,8 @@ final class PointerSurface: UIView {
     func clear(emit: Bool) {
         area.clear()
         dragButton.clear()
+        stopAim()
+        aimButton.clear()
         if emit { onReset?() }
     }
 }

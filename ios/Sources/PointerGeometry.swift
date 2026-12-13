@@ -145,3 +145,39 @@ struct TabletArea: Equatable {
                       width: w, height: h)
     }
 }
+
+struct GyroCursorMotion {
+    private var timestamp: TimeInterval?
+    private var remainder = CGPoint.zero
+    private var screenRightSign: Double?
+
+    mutating func update(time: TimeInterval, rotation: SIMD3<Double>, gravity: SIMD3<Double>,
+                         screenRight: Double, sensitivity: Double) -> PointerFrame? {
+        guard time.isFinite, sensitivity.isFinite,
+              [rotation.x, rotation.y, rotation.z, gravity.x, gravity.y, gravity.z].allSatisfy(\.isFinite) else {
+            self = Self()
+            return nil
+        }
+        let dt = timestamp.map { time - $0 } ?? 0
+        timestamp = time
+        guard screenRightSign == screenRight, dt > 0, dt < 0.1 else {
+            screenRightSign = screenRight
+            remainder = .zero
+            return nil
+        }
+        let gravityLength = sqrt(gravity.x * gravity.x + gravity.y * gravity.y + gravity.z * gravity.z)
+        guard gravityLength > 0.5, gravityLength < 1.5 else { return nil }
+        let yaw = -(rotation.x * gravity.x + rotation.y * gravity.y + rotation.z * gravity.z) / gravityLength
+        let pitch = rotation.y * screenRight
+        func damp(_ rate: Double) -> Double {
+            min(8, max(-8, rate > 0 ? max(0, rate - 0.035) : min(0, rate + 0.035)))
+        }
+        let gain = min(2, max(0.5, sensitivity)) * 600 * min(dt, 1 / 30)
+        let x = remainder.x + damp(yaw) * gain
+        let y = remainder.y + damp(pitch) * gain
+        let dx = Int(min(160, max(-160, x)))
+        let dy = Int(min(160, max(-160, y)))
+        remainder = CGPoint(x: x.truncatingRemainder(dividingBy: 1), y: y.truncatingRemainder(dividingBy: 1))
+        return dx == 0 && dy == 0 ? nil : .move(dx, dy)
+    }
+}
