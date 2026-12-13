@@ -445,10 +445,14 @@ def main() -> int:
             if future.done():
                 error = future.exception()
                 reason = session_status_after(session, error)
-                if session.paired.is_set():
+                # In preview mode, switching layouts on the phone ends this
+                # stream. Keep the masked code in this open window so the user
+                # can start another explicit test without typing it again.
+                can_retest = session.mode == "auto" and session.paired.is_set()
+                if session.paired.is_set() and not can_retest:
                     code.set("")
                 session, future = None, None
-                status.set(reason)
+                status.set(reason + (" Choose Test Input to reconnect." if can_retest else ""))
                 idle()
             elif session.paired.is_set() and not session.cancel.is_set():
                 ready = {

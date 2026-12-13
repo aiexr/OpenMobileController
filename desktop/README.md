@@ -9,7 +9,7 @@ Python 3.10 or newer. OpenController has a single-session CLI and a desktop app 
 
 The local socket is always IPv4 loopback, never a LAN listener. The code authorizes a foreground phone session; it is not a substitute for trusting the computer and its local processes. There is no Wi-Fi fallback, macro support, or automatic reconnection. A dropped connection or 15 seconds without a complete message releases held keys and ends the session.
 
-The desktop app opens in **Follow iPhone**. Plug in and unlock the phone, leave OpenController in the mode you want, enter the six-digit code, and click **Test Input**. The desktop shows the detected mode and previews events without controlling other apps. For live output, choose an explicit mode after testing. If the phone is running an older build, choose the matching mode manually instead.
+The desktop app opens in **Follow iPhone**. Plug in and unlock the phone, leave OpenController in the mode you want, enter the six-digit code, and click **Test Input**. The desktop shows the detected mode and previews events without controlling other apps. When you change modes on the phone or stop testing, click **Test Input** again to reconnect. The code stays masked in the open desktop window and is not saved to disk. For live output, choose an explicit mode after testing. If the phone is running an older build, choose the matching mode manually instead.
 
 ## Optional local key output
 

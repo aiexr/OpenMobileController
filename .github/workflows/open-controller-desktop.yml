@@ -39,6 +39,7 @@ jobs:
           python desktop/build_portable.py --output bundle
           python bundle/open-controller.pyz --help
           python desktop/smoke_portable.py bundle/open-controller.pyz
+          python desktop/smoke_monitor.py bundle/open-controller-monitor.pyz
       - name: Install packager
         run: python -m pip install "pyinstaller==6.22.3"
       - name: Install Linux adapter
