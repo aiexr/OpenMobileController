@@ -12,6 +12,9 @@ A layout describes what the player touches: buttons, pads, sliders, or a scratch
 | SDVX | Four BT, two FX, and two independent laser controls; bind to the inputs the host player accepts. |
 | osu! | A configurable pointer surface; compare absolute positioning with relative mouse movement, plus independent tap buttons. |
 | maimai | Eight outer buttons as a starter; a full layout adds simultaneous inner-ring touch zones and slides, which need a host input mode that accepts them. Prioritize an iPad-size canvas for the full layout. |
+| ONGEKI | Six color buttons, two side hits, and a horizontal lever. Test whether a spring-centered slider and large edge pads are comfortable on iPad while holding other inputs. |
+| pop’n music | Nine large buttons in the arcade’s staggered layout, mapped to separate keys. |
+| Taiko | Four large zones for left/right center and rim; test fast alternating hits and simultaneous touches. |
 | Fighting games | Directions and attack buttons that can be mapped as keyboard keys or a supported gamepad. |
 
 ## First milestone: real wired input
