@@ -1,4 +1,4 @@
-# Open Controller handbook
+# OpenController handbook
 
 The editor and file format are still in design. These pages describe the first intended workflow, not features you can use today.
 

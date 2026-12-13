@@ -2,7 +2,7 @@
 
 Python 3.10 or newer. This is a single-session CLI for the USB prototype, not a GUI or a system driver. Dry run works without generating any OS keyboard events.
 
-1. Plug in and unlock your iPhone, trust your own computer if prompted, and open Open Controller on the phone.
+1. Plug in and unlock your iPhone, trust your own computer if prompted, and open OpenController on the phone.
 2. If `iproxy` is already installed, run `iproxy 47823:47823` in one terminal (argument syntax can vary by version; check its help). Keep the local proxy bound to 127.0.0.1. Select the iPhone by device ID if more than one is attached. The receiver does not install or start the proxy.
 3. In a second terminal at the repository root, run `python3 desktop/open_controller.py --dry-run` (on Windows, `py -3 desktop/open_controller.py --dry-run`).
 4. Type the six-digit code from the iPhone. Press and release pads to see the edges. Disconnect the cable or stop the receiver to test release cleanup.
@@ -47,7 +47,7 @@ graphical session. Linux key output from the portable CLI still needs evdev and
 existing uinput access. The phone still needs the separate USB forwarding step;
 neither package includes iproxy.
 
-The manually triggered **Open Controller desktop builds** workflow packages
+The manually triggered **OpenController desktop builds** workflow packages
 unsigned executables for macOS (Apple silicon), Windows (x64), and Ubuntu 22.04
 Linux (x64), plus the portable archives. Its native builds are not installers
 and do not establish compatibility with all OS versions or architectures.

@@ -15,7 +15,7 @@ final class ControllerViewController: UIViewController {
         overrideUserInterfaceStyle = .dark
 
         let title = UILabel()
-        title.text = "Open Controller"
+        title.text = "OpenController"
         title.font = .preferredFont(forTextStyle: .headline)
         title.textColor = .white
         status.text = "USB listener paused"

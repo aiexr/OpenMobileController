@@ -1,4 +1,4 @@
-name: Open Controller desktop builds
+name: OpenController desktop builds
 
 "on":
   workflow_dispatch:

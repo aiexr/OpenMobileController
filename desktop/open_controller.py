@@ -1,4 +1,4 @@
-"""Open Controller's local USB-companion prototype."""
+"""OpenController's local USB-companion prototype."""
 from __future__ import annotations
 
 import argparse
@@ -204,7 +204,7 @@ def linux_keyboard() -> Iterator[Emit]:
     codes = {f"Key{letter}": getattr(ecodes, f"KEY_{letter}") for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
     codes["Space"] = ecodes.KEY_SPACE
     try:
-        device = UInput({ecodes.EV_KEY: list(codes.values())}, name="Open Controller")
+        device = UInput({ecodes.EV_KEY: list(codes.values())}, name="OpenController")
     except (OSError, UInputError) as exc:
         raise OSError(f"Could not open /dev/uinput with your current permissions: {exc}") from exc
 
@@ -259,10 +259,10 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except (EOFError, getpass.GetPassWarning):
-        print("Open Controller: enter the code in an interactive terminal.", file=sys.stderr)
+        print("OpenController: enter the code in an interactive terminal.", file=sys.stderr)
         return 1
     except (OSError, ProtocolError, ValueError) as exc:
-        print(f"Open Controller: {exc}", file=sys.stderr)
+        print(f"OpenController: {exc}", file=sys.stderr)
         return 1
     return 0
 

@@ -20,7 +20,7 @@ def main():
         print(f"Could not open the window: {exc}", file=sys.stderr)
         return 1
 
-    root.title("Open Controller")
+    root.title("OpenController")
     root.minsize(370, 200)
     frame = ttk.Frame(root, padding=18)
     frame.grid(sticky="nsew")

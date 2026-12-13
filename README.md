@@ -1,4 +1,4 @@
-# Open Controller
+# OpenController
 
 Use an iPhone as a wired controller for a PC or Mac. Make a layout, map it to keyboard, mouse, or gamepad inputs, and share it for other people to remix.
 
