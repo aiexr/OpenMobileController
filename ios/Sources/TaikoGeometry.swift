@@ -157,7 +157,7 @@ struct ArcadeGeometry {
 
         func angle(at point: CGPoint) -> CGFloat? {
             let x = point.x - center.x, y = point.y - center.y
-            guard hypot(x, y) >= frame.width * 0.10 else { return nil }
+            guard hypot(x, y) >= frame.width * 0.055 else { return nil }
             return atan2(y, x)
         }
     }
@@ -176,14 +176,14 @@ struct ArcadeGeometry {
             let deck = max(0, width - side - gap)
             let left = x + (scratchRight ? 0 : side + gap)
             let unit = deck / 4
-            let lowerY = y + height * 0.27
-            let darkHeight = height * 0.40
+            let lowerY = y + height * 0.35
+            let darkHeight = height * 0.46
             pads = (0..<7).map { lane in
                 if lane.isMultiple(of: 2) {
                     return CGRect(x: left + CGFloat(lane / 2) * unit + 2, y: lowerY,
-                                  width: max(0, unit - 4), height: height * 0.72)
+                                  width: max(0, unit - 4), height: height * 0.64)
                 }
-                let narrow = unit * 0.52
+                let narrow = unit * 0.83
                 return CGRect(x: left + CGFloat((lane + 1) / 2) * unit - narrow / 2, y: y,
                               width: narrow, height: darkHeight)
             }
@@ -219,26 +219,34 @@ struct ArcadeGeometry {
 
 struct RotarySteps {
     private var lastAngle: CGFloat?
-    private var remainder: CGFloat = 0
+    private var detent = 0
+    private(set) var travel: CGFloat = 0
     static let step = CGFloat.pi / 12
-    static let maxStepsPerSample = 4
 
     mutating func update(angle: CGFloat?) -> Int {
-        guard let angle else {
+        guard let angle, angle.isFinite else {
+            // Break tracking if the finger crosses the center. Resume at the
+            // next valid angle without inventing a half-turn.
             lastAngle = nil
-            remainder = 0
             return 0
         }
         defer { lastAngle = angle }
         guard let previous = lastAngle else { return 0 }
-        // Normalize at ±π so crossing the atan2 seam is ordinary motion.
         let raw = angle - previous
-        let delta = atan2(sin(raw), cos(raw))
-        let limit = Self.step * CGFloat(Self.maxStepsPerSample)
-        remainder += min(limit, max(-limit, delta))
-        let steps = max(-Self.maxStepsPerSample, min(Self.maxStepsPerSample, Int((remainder / Self.step).rounded(.towardZero))))
-        remainder -= CGFloat(steps) * Self.step
-        return steps
+        travel += atan2(sin(raw), cos(raw))
+        let angularPosition = travel / Self.step
+        // Once a detent emits, reverse by a full step before emitting back.
+        let next: Int
+        let epsilon: CGFloat = 1e-9
+        if angularPosition + epsilon >= CGFloat(detent) + 1 {
+            next = Int((angularPosition + epsilon).rounded(.down))
+        } else if angularPosition - epsilon <= CGFloat(detent) - 1 {
+            next = Int((angularPosition - epsilon).rounded(.up))
+        } else {
+            return 0
+        }
+        defer { detent = next }
+        return next - detent
     }
 }
 
@@ -256,13 +264,20 @@ struct LaserSwipeSteps {
 }
 
 enum LaserLever {
+    static let deadZone: CGFloat = 0.12
+
+    static func direction(for deflection: CGFloat) -> Int {
+        guard abs(deflection) > deadZone else { return 0 }
+        return deflection < 0 ? -1 : 1
+    }
+
     static func deflection(deltaX: CGFloat, width: CGFloat, sensitivity: CGFloat) -> CGFloat {
         min(1, max(-1, deltaX / max(1, width * 0.38) * sensitivity))
     }
 
     static func interval(deflection: CGFloat) -> TimeInterval? {
         let strength = abs(deflection)
-        guard strength > 0.12 else { return nil }
+        guard direction(for: deflection) != 0 else { return nil }
         return 0.17 - TimeInterval(min(1, strength)) * 0.125
     }
 }

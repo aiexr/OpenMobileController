@@ -70,6 +70,8 @@ enum TaikoGeometryTests {
         precondition(!leftDeck.dials[0].contains(leftDeck.dials[0].frame.origin))
         let deck = PadGeometry(bounds: compact, keyCount: 7, taiko: false, arcade: leftDeck)
         let darkPad = leftDeck.pads[1]
+        precondition(darkPad.width >= leftDeck.pads[0].width * 0.80)
+        precondition(darkPad.height >= compact.height * 0.45)
         precondition(deck.lane(at: CGPoint(x: darkPad.midX, y: darkPad.maxY - 2)) == 1)
         let slide = deck.crossedLanes(from: CGPoint(x: leftDeck.pads[0].midX, y: darkPad.maxY - 2),
                                      to: CGPoint(x: leftDeck.pads[6].midX, y: darkPad.maxY - 2))
@@ -86,15 +88,39 @@ enum TaikoGeometryTests {
         precondition(rotary.update(angle: .pi - 0.2) == 0)
         precondition(rotary.update(angle: -.pi + 0.2) == 1)
         precondition(rotary.update(angle: .pi - 0.35) < 0)
+        let beforeCenter = rotary.travel
         _ = rotary.update(angle: nil)
         precondition(rotary.update(angle: .pi) == 0)
-        precondition(abs(rotary.update(angle: 0)) <= RotarySteps.maxStepsPerSample)
+        precondition(rotary.travel == beforeCenter)
+        var rapid = RotarySteps()
+        precondition(rapid.update(angle: 0) == 0)
+        precondition(rapid.update(angle: .pi * 0.75) == 9)
+        precondition(rapid.update(angle: 0) == -9)
+        var revolutions = RotarySteps()
+        _ = revolutions.update(angle: 0)
+        var signedSteps = 0
+        for index in 1...48 {
+            let angle = CGFloat(index) * .pi / 8
+            signedSteps += revolutions.update(angle: atan2(sin(angle), cos(angle)))
+        }
+        precondition(abs(revolutions.travel - 6 * .pi) < 1e-9)
+        precondition(signedSteps == 72)
+        for index in stride(from: 47, through: 0, by: -1) {
+            let angle = CGFloat(index) * .pi / 8
+            signedSteps += revolutions.update(angle: atan2(sin(angle), cos(angle)))
+        }
+        precondition(abs(revolutions.travel) < 1e-9)
+        precondition(signedSteps == 0)
         var swipe = LaserSwipeSteps()
         precondition(swipe.update(deltaX: 5, width: 120, sensitivity: 1) == 0)
         precondition(swipe.update(deltaX: 6, width: 120, sensitivity: 1) == 1)
         precondition(swipe.update(deltaX: -120, width: 120, sensitivity: 1) == -3)
         precondition(LaserLever.deflection(deltaX: 500, width: 100, sensitivity: 1) == 1)
         precondition(LaserLever.interval(deflection: 0) == nil)
+        precondition(LaserLever.direction(for: -0.6) == -1)
+        precondition(LaserLever.direction(for: -0.09) == 0)
+        precondition(LaserLever.direction(for: 0.09) == 0)
+        precondition(LaserLever.direction(for: 0.6) == 1)
         precondition(LaserLever.interval(deflection: 0.9)! < LaserLever.interval(deflection: 0.3)!)
         print("Pad geometry, sliding, ownership and arcade controls tests passed.")
     }

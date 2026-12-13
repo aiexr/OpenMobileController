@@ -69,9 +69,10 @@ class PointerSessionTests(unittest.TestCase):
 
 
 class QuartzTests(unittest.TestCase):
+    @patch("open_controller.mac_double_click_interval", return_value=0.5)
     @patch("open_controller.platform.system", return_value="Darwin")
     @patch("open_controller.ctypes.CDLL")
-    def test_absolute_bounds_drag_and_scroll(self, load, _platform):
+    def test_absolute_bounds_drag_and_scroll(self, load, _platform, _interval):
         cg, cf = Mock(), Mock()
         load.side_effect = [cg, cf]
         cg.CGPreflightPostEventAccess.return_value = True
@@ -96,3 +97,36 @@ class QuartzTests(unittest.TestCase):
         cg.CGEventCreateScrollWheelEvent2.assert_called_once_with(None, 1, 2, 3, -2, 0)
         self.assertEqual(cg.CGEventPost.call_count, 6)
         self.assertEqual(cf.CFRelease.call_count, 10)
+
+    @patch("open_controller.mac_double_click_interval", return_value=0.28)
+    @patch("open_controller.platform.system", return_value="Darwin")
+    @patch("open_controller.ctypes.CDLL")
+    def test_click_counts_reset_on_time_distance_and_drag(self, load, _platform, _interval):
+        cg, cf = Mock(), Mock()
+        load.side_effect = [cg, cf]
+        cg.CGPreflightPostEventAccess.return_value = True
+        cg.CGEventCreate.return_value = 72
+        cg.CGEventCreateMouseEvent.return_value = 73
+        emit = mac_pointer()
+        Point = cg.CGEventGetLocation.restype
+
+        def click(button, now, x=5):
+            cg.CGEventGetLocation.return_value = Point(x, 10)
+            with patch("open_controller.time.monotonic", side_effect=[now, now + 0.01]):
+                emit(button, 1, 0)
+                emit(button, 0, 0)
+            return [c.args[2] for c in cg.CGEventSetIntegerValueField.call_args_list[-2:]]
+
+        self.assertEqual(click("MouseL", 1), [1, 1])
+        self.assertEqual(click("MouseR", 1.02), [1, 1])
+        self.assertEqual(click("MouseL", 1.10, x=7), [2, 2])
+        self.assertEqual(click("MouseR", 1.14), [2, 2])
+        self.assertEqual(click("MouseL", 1.40, x=7), [1, 1])  # Beyond system interval.
+        self.assertEqual(click("MouseL", 1.50, x=50), [1, 1])  # Too far apart.
+        with patch("open_controller.time.monotonic", side_effect=[1.60, 1.62]):
+            emit("MouseL", 1, 0)
+            emit("M", 6, 0)  # Excursion counts as a drag, even when up is back at origin.
+            emit("MouseL", 0, 0)
+        self.assertEqual(cg.CGEventCreateMouseEvent.call_args_list[-2].args[1], 6)
+        self.assertEqual([c.args[2] for c in cg.CGEventSetIntegerValueField.call_args_list[-3:]], [2, 2, 2])
+        self.assertEqual(click("MouseL", 1.68, x=50), [1, 1])

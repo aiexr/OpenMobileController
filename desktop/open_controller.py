@@ -172,6 +172,27 @@ def run_pointer_session(
         buttons.release()
 
 
+def mac_double_click_interval() -> float:
+    """Read the AppKit preference without opening a window or changing it."""
+    try:
+        appkit = ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
+        objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+        ptr = ctypes.c_void_p
+        objc.objc_getClass.argtypes, objc.objc_getClass.restype = [ctypes.c_char_p], ptr
+        objc.sel_registerName.argtypes, objc.sel_registerName.restype = [ctypes.c_char_p], ptr
+        # Bind a typed function pointer rather than changing objc_msgSend's signature.
+        send = ctypes.CFUNCTYPE(ctypes.c_double, ptr, ptr)(("objc_msgSend", objc))
+        event = objc.objc_getClass(b"NSEvent")
+        selector = objc.sel_registerName(b"doubleClickInterval")
+        interval = send(event, selector) if event and selector else 0.0
+        del appkit  # Keep AppKit loaded until after the call.
+        if 0.0 < interval <= 10.0:
+            return interval
+    except (OSError, AttributeError, ValueError):
+        pass
+    return 0.5
+
+
 def mac_pointer() -> PointerEmit:
     if platform.system() != "Darwin":
         raise OSError("Live pointer output is available on macOS only.")
@@ -197,6 +218,7 @@ def mac_pointer() -> PointerEmit:
         (cg, "CGMainDisplayID", [], u32),
         (cg, "CGDisplayBounds", [u32], Rect),
         (cg, "CGEventPost", [u32, ptr], None),
+        (cg, "CGEventSetIntegerValueField", [ptr, u32, ctypes.c_int64], None),
         (cf, "CFRelease", [ptr], None),
     ):
         fn = getattr(library, name)
@@ -205,12 +227,21 @@ def mac_pointer() -> PointerEmit:
         raise OSError("macOS has not granted this process permission to post input events.")
     # CGEventTypes.h and IOKit hidsystem/IOLLEvent.h.
     down_up_drag = {"MouseL": (1, 2, 6, 0), "MouseR": (3, 4, 7, 1)}
-    held: dict[str, None] = {}
+    # AppKit supplies the time limit, but does not publish a position threshold.
+    interval = mac_double_click_interval()
+    slop_squared = 16.0  # Four Quartz coordinate units.
+    held: dict[str, tuple[float, float, float, int, bool]] = {}
+    last: dict[str, tuple[float, float, float, int]] = {}
 
-    def post(event):
+    def within(x0: float, y0: float, point: Point) -> bool:
+        return (point.x - x0) ** 2 + (point.y - y0) ** 2 <= slop_squared
+
+    def post(event, click_count: int = 0):
         if not event:
             raise OSError("macOS could not create a pointer event.")
         try:
+            if click_count:
+                cg.CGEventSetIntegerValueField(event, 1, click_count)  # kCGMouseEventClickState
             cg.CGEventPost(0, event)
         finally:
             cf.CFRelease(event)
@@ -231,11 +262,21 @@ def mac_pointer() -> PointerEmit:
             return
         if op in down_up_drag:
             down, up, _, button = down_up_drag[op]
-            post(cg.CGEventCreateMouseEvent(None, down if x else up, position(), button))
+            point = position()
+            now = time.monotonic()
             if x:
-                held[op] = None
+                previous = last.pop(op, None)
+                count = 1
+                if previous and 0 <= now - previous[0] <= interval and within(previous[1], previous[2], point):
+                    count = min(3, previous[3] + 1)
+                held[op] = now, point.x, point.y, count, False
+                post(cg.CGEventCreateMouseEvent(None, down, point, button), count)
             else:
+                start, x0, y0, count, dragged = held.get(op, (now, point.x, point.y, 1, True))
+                post(cg.CGEventCreateMouseEvent(None, up, point, button), count)
                 held.pop(op, None)
+                if not dragged and now - start <= interval and within(x0, y0, point):
+                    last[op] = start, x0, y0, count
             return
         if op == "A":
             display = cg.CGDisplayBounds(cg.CGMainDisplayID())
@@ -246,12 +287,17 @@ def mac_pointer() -> PointerEmit:
         else:
             cursor = position()
             point = Point(cursor.x + x, cursor.y + y)
+        count = 0
         recent = next(reversed(held), None)
         if recent:
             _, _, kind, button = down_up_drag[recent]
+            for name, (start, x0, y0, clicks, dragged) in held.items():
+                if not dragged and not within(x0, y0, point):
+                    held[name] = start, x0, y0, clicks, True
+            count = held[recent][3]
         else:
             kind, button = 5, 0  # kCGEventMouseMoved, kCGMouseButtonLeft.
-        post(cg.CGEventCreateMouseEvent(None, kind, point, button))
+        post(cg.CGEventCreateMouseEvent(None, kind, point, button), count)
 
     return emit
 

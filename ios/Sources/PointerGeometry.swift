@@ -75,3 +75,73 @@ struct TrackpadMotion<Finger: Hashable> {
         remainder = .zero
     }
 }
+
+enum TrackpadClick: Equatable {
+    case primary, secondary
+    var key: String { self == .primary ? "MouseL" : "MouseR" }
+}
+
+/// A tap must finish without becoming motion; never turn a scroll or a canceled touch into a click.
+struct TrackpadTap<Finger: Hashable> {
+    private var starts: [Finger: CGPoint] = [:]
+    private var active: Set<Finger> = []
+    private var firstTime: TimeInterval = 0
+    private var valid = true
+
+    var couldClick: Bool { valid }
+
+    mutating func cancelClick() { if !active.isEmpty { valid = false } }
+
+    mutating func begin(_ id: Finger, at point: CGPoint, time: TimeInterval, blocked: Bool) {
+        if active.isEmpty {
+            reset()
+            firstTime = time
+        } else if active.count != starts.count || time - firstTime > 0.12 {
+            valid = false
+        }
+        active.insert(id)
+        starts[id] = point
+        if blocked || starts.count > 2 { valid = false }
+    }
+
+    mutating func move(_ id: Finger, to point: CGPoint, blocked: Bool) {
+        guard active.contains(id), let start = starts[id] else { return }
+        if blocked || hypot(point.x - start.x, point.y - start.y) > 6 { valid = false }
+    }
+
+    mutating func end(_ id: Finger, at point: CGPoint, time: TimeInterval, blocked: Bool) -> TrackpadClick? {
+        guard active.contains(id) else { return nil }
+        move(id, to: point, blocked: blocked)
+        active.remove(id)
+        guard active.isEmpty else { return nil }
+        defer { reset() }
+        guard valid, time - firstTime <= 0.25 else { return nil }
+        return starts.count == 2 ? .secondary : .primary
+    }
+
+    mutating func reset() {
+        starts.removeAll(keepingCapacity: true)
+        active.removeAll(keepingCapacity: true)
+        firstTime = 0
+        valid = true
+    }
+}
+
+/// Fractions relative to the available screen, with the offsets spanning the unused space.
+struct TabletArea: Equatable {
+    var width: CGFloat = 1
+    var height: CGFloat = 1
+    var horizontal: CGFloat = 0.5
+    var vertical: CGFloat = 0.5
+
+    func frame(in bounds: CGRect) -> CGRect {
+        func fraction(_ value: CGFloat, minimum: CGFloat = 0) -> CGFloat {
+            value.isFinite ? min(1, max(minimum, value)) : 1
+        }
+        let w = bounds.width * fraction(width, minimum: 0.15)
+        let h = bounds.height * fraction(height, minimum: 0.15)
+        return CGRect(x: bounds.minX + (bounds.width - w) * fraction(horizontal),
+                      y: bounds.minY + (bounds.height - h) * fraction(vertical),
+                      width: w, height: h)
+    }
+}

@@ -8,17 +8,32 @@ final class PointerSurface: UIView {
     var mode: PointerMode = .keyboard {
         didSet {
             clear(emit: false)
-            buttons.isHidden = mode != .trackpad
-            hint.text = mode == .trackpad ? "One finger to move · Two to scroll" : "Touch to move and press · Lift to release"
+            dragButton.isHidden = mode != .trackpad
+            tabletSettings.isHidden = mode != .tablet
+            areaOutline.isHidden = mode != .tablet
             setNeedsLayout()
         }
     }
 
     private let area = PointerTouchArea()
-    private let hint = UILabel()
-    private let left = PointerButton(type: .system)
-    private let right = PointerButton(type: .system)
-    private let buttons = UIStackView()
+    private let dragButton = PointerButton(type: .system)
+    private let tabletSettings = UIButton(type: .system)
+    private let areaOutline = UIView()
+    private(set) var tabletArea: TabletArea = {
+        let d = UserDefaults.standard
+        func value(_ key: String, _ fallback: CGFloat) -> CGFloat {
+            (d.object(forKey: "tabletArea." + key) as? NSNumber).map { CGFloat($0.doubleValue) } ?? fallback
+        }
+        return TabletArea(width: value("width", 1), height: value("height", 1),
+                          horizontal: value("horizontal", 0.5), vertical: value("vertical", 0.5))
+    }()
+    var hasPressedButton: Bool { dragButton.pressed }
+
+    func click(_ click: TrackpadClick) {
+        guard !hasPressedButton else { return }
+        onDown?(click.key)
+        onUp?(click.key)
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -28,50 +43,77 @@ final class PointerSurface: UIView {
         area.layer.borderColor = UIColor.white.withAlphaComponent(0.18).cgColor
         area.owner = self
         addSubview(area)
-        hint.font = .preferredFont(forTextStyle: .subheadline)
-        hint.adjustsFontSizeToFitWidth = true
-        hint.minimumScaleFactor = 0.65
-        hint.textColor = .secondaryLabel
-        hint.textAlignment = .center
-        hint.isUserInteractionEnabled = false
-        area.addSubview(hint)
-        buttons.axis = .horizontal
-        buttons.spacing = 8
-        buttons.distribution = .fillEqually
-        addSubview(buttons)
-        for (button, title, key) in [(left, "Left click / drag", "MouseL"), (right, "Right click", "MouseR")] {
-            button.setTitle(title, for: .normal)
-            button.titleLabel?.font = .preferredFont(forTextStyle: .subheadline)
-            button.titleLabel?.adjustsFontSizeToFitWidth = true
-            button.backgroundColor = .secondarySystemBackground
-            button.layer.cornerRadius = 10
-            button.accessibilityHint = "Tap to click. Hold while using the pad to drag."
-            button.onChange = { [weak self] down in
-                if down { self?.onDown?(key) } else { self?.onUp?(key) }
+        areaOutline.isUserInteractionEnabled = false
+        areaOutline.layer.cornerRadius = 12
+        areaOutline.layer.borderWidth = 2
+        areaOutline.layer.borderColor = UIColor.systemTeal.withAlphaComponent(0.72).cgColor
+        areaOutline.backgroundColor = UIColor.systemTeal.withAlphaComponent(0.10)
+        areaOutline.isHidden = true
+        area.addSubview(areaOutline)
+        tabletSettings.setTitle("Tablet Area", for: .normal)
+        tabletSettings.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        tabletSettings.backgroundColor = .secondarySystemBackground
+        tabletSettings.layer.cornerRadius = 10
+        tabletSettings.addTarget(self, action: #selector(configureTabletArea), for: .touchUpInside)
+        tabletSettings.isHidden = true
+        addSubview(tabletSettings)
+        dragButton.setTitle("Hold to drag", for: .normal)
+        dragButton.titleLabel?.font = .preferredFont(forTextStyle: .subheadline)
+        dragButton.backgroundColor = .secondarySystemBackground
+        dragButton.layer.cornerRadius = 12
+        dragButton.accessibilityHint = "Hold while moving a second finger on the trackpad."
+        dragButton.onChange = { [weak self] down in
+            if down {
+                self?.area.suppressTap()
+                self?.onDown?("MouseL")
+            } else {
+                self?.onUp?("MouseL")
             }
-            buttons.addArrangedSubview(button)
         }
-        buttons.isHidden = true
+        dragButton.isHidden = true
+        addSubview(dragButton)
     }
 
     required init?(coder: NSCoder) { fatalError("Storyboard initialization is not supported") }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let footer = mode == .trackpad ? min(55, bounds.height * 0.35) : 0
+        let footer = mode == .keyboard ? 0 : min(55, bounds.height * 0.35)
         let nextArea = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - footer))
-        if area.frame != nextArea, area.isTracking || left.pressed || right.pressed {
+        if area.frame != nextArea, area.isTracking || dragButton.pressed {
             clear(emit: true)
         }
         area.frame = nextArea
-        hint.frame = area.bounds.insetBy(dx: 10, dy: 6)
-        buttons.frame = CGRect(x: 0, y: max(0, bounds.height - footer + 6), width: bounds.width, height: max(0, footer - 6))
+        areaOutline.frame = tabletArea.frame(in: area.bounds)
+        let width = min(176, bounds.width)
+        let rect = CGRect(x: (bounds.width - width) / 2, y: max(0, bounds.height - footer + 6),
+                          width: width, height: max(0, footer - 6))
+        dragButton.frame = rect
+        tabletSettings.frame = rect
+    }
+
+    @objc private func configureTabletArea() {
+        var responder: UIResponder? = self
+        while let candidate = responder, !(candidate is UIViewController) { responder = candidate.next }
+        guard let controller = responder as? UIViewController, controller.presentedViewController == nil else { return }
+        clear(emit: true)
+        let editor = TabletAreaEditor(area: tabletArea)
+        editor.onChange = { [weak self] value in
+            guard let self else { return }
+            self.tabletArea = value
+            let d = UserDefaults.standard
+            d.set(Double(value.width), forKey: "tabletArea.width")
+            d.set(Double(value.height), forKey: "tabletArea.height")
+            d.set(Double(value.horizontal), forKey: "tabletArea.horizontal")
+            d.set(Double(value.vertical), forKey: "tabletArea.vertical")
+            self.setNeedsLayout()
+        }
+        controller.present(UINavigationController(rootViewController: editor), animated: true)
     }
 
     func clear(emit: Bool) {
         area.clear()
-        left.clear()
-        right.clear()
+        dragButton.clear()
         if emit { onReset?() }
     }
 }
@@ -80,6 +122,7 @@ private final class PointerTouchArea: UIView {
     weak var owner: PointerSurface?
     private var contacts: [UITouch: CGPoint] = [:]
     private var motion = TrackpadMotion<UITouch>()
+    private var tap = TrackpadTap<UITouch>()
     private var pen: UITouch?
     var isTracking: Bool { !contacts.isEmpty || pen != nil }
 
@@ -91,14 +134,18 @@ private final class PointerTouchArea: UIView {
 
     required init?(coder: NSCoder) { fatalError("Storyboard initialization is not supported") }
 
+    func suppressTap() { tap.cancelClick() }
+
     func clear() {
         contacts.removeAll(keepingCapacity: true)
         motion.reset()
+        tap.reset()
         pen = nil
     }
 
     private func sendPosition(_ point: CGPoint) {
-        if let frame = PointerFrame.tabletPosition(point, in: bounds) { owner?.onFrame?(frame) }
+        guard let owner else { return }
+        if let frame = PointerFrame.tabletPosition(point, in: owner.tabletArea.frame(in: bounds)) { owner.onFrame?(frame) }
     }
 
     private func sendMotion() {
@@ -108,13 +155,19 @@ private final class PointerTouchArea: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         switch owner?.mode {
         case .tablet:
-            guard pen == nil, bounds.width > 0, bounds.height > 0,
-                  let first = touches.min(by: { $0.timestamp < $1.timestamp }) else { return }
+            guard let owner, pen == nil, bounds.width > 0, bounds.height > 0 else { return }
+            let active = owner.tabletArea.frame(in: bounds)
+            guard let first = touches.filter({ active.contains($0.location(in: self)) })
+                .min(by: { $0.timestamp < $1.timestamp }) else { return }
             pen = first
             sendPosition(first.location(in: self))
-            if pen === first { owner?.onDown?("MouseL") }
+            if pen === first { owner.onDown?("MouseL") }
         case .trackpad:
-            for touch in touches { contacts[touch] = touch.location(in: self) }
+            for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
+                let point = touch.location(in: self)
+                contacts[touch] = point
+                tap.begin(touch, at: point, time: touch.timestamp, blocked: owner?.hasPressedButton == true)
+            }
             sendMotion()
         default: break
         }
@@ -129,8 +182,15 @@ private final class PointerTouchArea: UIView {
                 sendPosition(sample.location(in: self))
             }
         case .trackpad:
-            for touch in touches where contacts[touch] != nil { contacts[touch] = touch.location(in: self) }
-            sendMotion()
+            for touch in touches where contacts[touch] != nil {
+                for sample in event?.coalescedTouches(for: touch) ?? [] {
+                    tap.move(touch, to: sample.location(in: self), blocked: owner?.hasPressedButton == true)
+                }
+                let point = touch.location(in: self)
+                contacts[touch] = point
+                tap.move(touch, to: point, blocked: owner?.hasPressedButton == true)
+            }
+            if !tap.couldClick { sendMotion() }
         default: break
         }
     }
@@ -146,7 +206,13 @@ private final class PointerTouchArea: UIView {
             }
         case .trackpad:
             touchesMoved(touches, with: event)
-            for touch in touches { contacts.removeValue(forKey: touch) }
+            for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
+                guard contacts.removeValue(forKey: touch) != nil else { continue }
+                if let click = tap.end(touch, at: touch.location(in: self), time: touch.timestamp,
+                                       blocked: owner?.hasPressedButton == true) {
+                    owner?.click(click)
+                }
+            }
             sendMotion()
         default: break
         }
@@ -190,4 +256,84 @@ private final class PointerButton: UIButton {
         onChange?(false)
         return true
     }
+}
+
+private final class TabletAreaEditor: UIViewController {
+    var onChange: ((TabletArea) -> Void)?
+    private var area: TabletArea
+    private var controls: [UISlider] = []
+
+    init(area: TabletArea) {
+        self.area = area
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Storyboard initialization is not supported") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Tablet Area"
+        view.backgroundColor = .systemBackground
+        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(done))
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Reset", style: .plain, target: self, action: #selector(reset))
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+        let fields = UIStackView()
+        fields.translatesAutoresizingMaskIntoConstraints = false
+        fields.axis = .vertical
+        fields.spacing = 12
+        scroll.addSubview(fields)
+        let guide = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: guide.topAnchor), scroll.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: guide.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+            fields.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 10),
+            fields.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -14),
+            fields.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 20),
+            fields.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
+            fields.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
+        ])
+        for (index, name) in ["Width", "Height", "Horizontal position", "Vertical position"].enumerated() {
+            let label = UILabel()
+            label.text = name
+            label.font = .preferredFont(forTextStyle: .body)
+            label.setContentHuggingPriority(.required, for: .horizontal)
+            let control = UISlider()
+            control.minimumValue = index < 2 ? 0.15 : 0
+            control.maximumValue = 1
+            control.accessibilityLabel = name
+            control.addTarget(self, action: #selector(changed), for: .valueChanged)
+            controls.append(control)
+            let row = UIStackView(arrangedSubviews: [label, control])
+            row.alignment = .center
+            row.spacing = 12
+            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            fields.addArrangedSubview(row)
+        }
+        sync()
+    }
+
+    private func sync() {
+        for (control, value) in zip(controls, [area.width, area.height, area.horizontal, area.vertical]) {
+            control.value = Float(value)
+        }
+        controls[2].isEnabled = area.width < 0.999
+        controls[3].isEnabled = area.height < 0.999
+    }
+
+    @objc private func changed() {
+        area = TabletArea(width: CGFloat(controls[0].value), height: CGFloat(controls[1].value),
+                          horizontal: CGFloat(controls[2].value), vertical: CGFloat(controls[3].value))
+        sync()
+        onChange?(area)
+    }
+
+    @objc private func reset() {
+        area = TabletArea()
+        sync()
+        onChange?(area)
+    }
+
+    @objc private func done() { dismiss(animated: true) }
 }

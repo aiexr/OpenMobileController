@@ -10,6 +10,11 @@ final class ControllerViewController: UIViewController {
     private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet"]
     private var selectedLayout = 0
     private let slideButton = UIButton(type: .system)
+    private let showHeader = UIButton(type: .system)
+    private var headerGlass: UIVisualEffectView!
+    private var surfaceExpandedTop: NSLayoutConstraint!
+    private var surfaceCollapsedTop: NSLayoutConstraint!
+    private var isHeaderCollapsed = false
     private var wasConnected = false
 
     private enum HapticLevel: String, CaseIterable {
@@ -69,12 +74,24 @@ final class ControllerViewController: UIViewController {
         identity.axis = .vertical
         identity.spacing = 2
         let spacer = UIView()
-        let header = UIStackView(arrangedSubviews: [identity, spacer, code, picker, slideButton])
+        let hideHeader = UIButton(type: .system)
+        setupHeaderHandle(hideHeader, symbol: "chevron.left", title: "Hide top bar", action: #selector(collapseHeader))
+        let header = UIStackView(arrangedSubviews: [identity, spacer, code, picker, slideButton, hideHeader])
         header.axis = .horizontal
         header.spacing = 9
         header.alignment = .center
 
-        let headerGlass = makeHeaderGlass()
+        headerGlass = makeHeaderGlass()
+        let hideSwipe = UISwipeGestureRecognizer(target: self, action: #selector(collapseHeader))
+        hideSwipe.direction = .left
+        headerGlass.contentView.addGestureRecognizer(hideSwipe)
+        setupHeaderHandle(showHeader, symbol: "chevron.right", title: "Show top bar", action: #selector(expandHeader))
+        let showSwipe = UISwipeGestureRecognizer(target: self, action: #selector(expandHeader))
+        showSwipe.direction = .right
+        showHeader.addGestureRecognizer(showSwipe)
+        showHeader.translatesAutoresizingMaskIntoConstraints = false
+        showHeader.alpha = 0
+        showHeader.isHidden = true
         headerGlass.translatesAutoresizingMaskIntoConstraints = false
         header.translatesAutoresizingMaskIntoConstraints = false
         surface.translatesAutoresizingMaskIntoConstraints = false
@@ -83,9 +100,18 @@ final class ControllerViewController: UIViewController {
         view.addSubview(surface)
         pointer.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(pointer)
+        view.addSubview(showHeader)
 
         let safe = view.safeAreaLayoutGuide
+        surfaceExpandedTop = surface.topAnchor.constraint(equalTo: headerGlass.bottomAnchor, constant: 8)
+        surfaceCollapsedTop = surface.topAnchor.constraint(equalTo: showHeader.bottomAnchor, constant: 4)
         NSLayoutConstraint.activate([
+            hideHeader.widthAnchor.constraint(equalToConstant: 44),
+            hideHeader.heightAnchor.constraint(equalToConstant: 44),
+            showHeader.topAnchor.constraint(equalTo: safe.topAnchor, constant: 2),
+            showHeader.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 6),
+            showHeader.widthAnchor.constraint(equalToConstant: 56),
+            showHeader.heightAnchor.constraint(equalToConstant: 32),
             headerGlass.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 6),
             headerGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -6),
             headerGlass.topAnchor.constraint(equalTo: safe.topAnchor, constant: 3),
@@ -95,7 +121,7 @@ final class ControllerViewController: UIViewController {
             header.bottomAnchor.constraint(equalTo: headerGlass.contentView.bottomAnchor, constant: -7),
             surface.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 4),
             surface.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -4),
-            surface.topAnchor.constraint(equalTo: headerGlass.bottomAnchor, constant: 8),
+            surfaceExpandedTop,
             surface.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -4),
             pointer.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
             pointer.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
@@ -133,6 +159,52 @@ final class ControllerViewController: UIViewController {
         }
 
         applyLayout(index: 0)
+    }
+
+    private func setupHeaderHandle(_ button: UIButton, symbol: String, title: String, action: Selector) {
+        var configuration = UIButton.Configuration.tinted()
+        configuration.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
+        configuration.cornerStyle = .capsule
+        configuration.baseForegroundColor = view.tintColor
+        configuration.contentInsets = .zero
+        button.configuration = configuration
+        button.accessibilityLabel = title
+        button.addTarget(self, action: action, for: .touchUpInside)
+    }
+
+    @objc private func collapseHeader() { setHeaderCollapsed(true) }
+    @objc private func expandHeader() { setHeaderCollapsed(false) }
+
+    private func setHeaderCollapsed(_ collapsed: Bool) {
+        guard collapsed != isHeaderCollapsed else { return }
+        isHeaderCollapsed = collapsed
+        surface.clear(emit: false)
+        pointer.clear(emit: false)
+        transport.releaseAll()
+        invalidateTapFeedback()
+        view.layoutIfNeeded()
+        if collapsed {
+            surfaceExpandedTop.isActive = false
+            surfaceCollapsedTop.isActive = true
+        } else {
+            surfaceCollapsedTop.isActive = false
+            surfaceExpandedTop.isActive = true
+        }
+        headerGlass.isUserInteractionEnabled = !collapsed
+        showHeader.isUserInteractionEnabled = collapsed
+        if collapsed { showHeader.isHidden = false } else { headerGlass.isHidden = false }
+        let reduce = UIAccessibility.isReduceMotionEnabled
+        UIView.animate(withDuration: reduce ? 0 : 0.23, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseInOut]) {
+            self.headerGlass.alpha = collapsed ? 0 : 1
+            self.headerGlass.transform = collapsed && !reduce ? CGAffineTransform(translationX: -38, y: 0) : .identity
+            self.showHeader.alpha = collapsed ? 1 : 0
+            self.view.layoutIfNeeded()
+        } completion: { [weak self] _ in
+            guard let self, collapsed == self.isHeaderCollapsed else { return }
+            self.headerGlass.isHidden = collapsed
+            self.showHeader.isHidden = !collapsed
+            UIAccessibility.post(notification: .layoutChanged, argument: collapsed ? self.showHeader : self.picker)
+        }
     }
 
     private func makeHeaderGlass() -> UIVisualEffectView {
@@ -329,6 +401,9 @@ private final class PadSurface: UIView {
     private var scratchRight = false
     private var dialViews: [UILabel] = []
     private var knobFaces: [UIView] = []
+    private var scratchCaption: UILabel?
+    private var scratchAngle: CGFloat = 0
+    private var leverSprings: [Int: UIViewPropertyAnimator] = [:]
     private var laserLever = false
     private var laserSensitivity: CGFloat = 1
     private var leverTimer: DispatchSourceTimer?
@@ -337,6 +412,8 @@ private final class PadSurface: UIView {
         let startX: CGFloat
         var lastX: CGFloat
         var rotary = RotarySteps()
+        var startAngle: CGFloat = 0
+        var lastTimestamp: TimeInterval = -.infinity
         var swipe = LaserSwipeSteps()
         var deflection: CGFloat = 0
         var visualAngle: CGFloat = 0
@@ -350,8 +427,10 @@ private final class PadSurface: UIView {
     }
     private var dialTouches: [UITouch: DialTouch] = [:]
     private struct PulseQueue {
+        let id = UUID()
         var pending: [String] = []
         var held: String?
+        var direction: String?
         var running = false
     }
     private var pulseQueues: [Int: PulseQueue] = [:]
@@ -388,6 +467,8 @@ private final class PadSurface: UIView {
         self.laserLever = laserLever
         self.laserSensitivity = laserSensitivity
         knobFaces.removeAll()
+        scratchCaption = nil
+        scratchAngle = 0
         dialViews.forEach { $0.removeFromSuperview() }
         dialViews = (arcade?.dials ?? []).map { dial in
             let label = UILabel()
@@ -407,13 +488,27 @@ private final class PadSurface: UIView {
             let knob = UIView()
             knob.backgroundColor = dial.label == "VOL-R" ? UIColor.systemPink.withAlphaComponent(0.83) :
                 UIColor.systemBlue.withAlphaComponent(0.83)
-            knob.layer.borderWidth = 2
+            if preset == .iidx {
+                knob.backgroundColor = UIColor(red: 0.08, green: 0.15, blue: 0.24, alpha: 1)
+                label.text = nil
+            }
+            knob.layer.borderWidth = preset == .iidx ? 4 : 2
             knob.layer.borderColor = UIColor.white.withAlphaComponent(0.76).cgColor
             let tick = UIView()
             tick.backgroundColor = .white
             tick.layer.cornerRadius = 1
             knob.addSubview(tick)
             label.addSubview(knob)
+            if preset == .iidx {
+                let caption = UILabel()
+                caption.text = "SCRATCH · Q / E"
+                caption.textColor = .white
+                caption.textAlignment = .center
+                caption.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+                caption.adjustsFontSizeToFitWidth = true
+                label.addSubview(caption)
+                scratchCaption = caption
+            }
             knobFaces.append(knob)
             addSubview(label)
             return label
@@ -467,11 +562,14 @@ private final class PadSurface: UIView {
             }
             for (index, knob) in knobFaces.enumerated() {
                 let size = dialViews[index].bounds.size
-                let diameter = min(48, size.width * 0.44)
+                let scratch = arcadePreset == .iidx
+                let diameter = scratch ? size.width * 0.86 : min(48, size.width * 0.42)
                 knob.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
-                knob.center = CGPoint(x: size.width / 2, y: size.height * 0.30)
+                knob.center = CGPoint(x: size.width / 2, y: size.height * (scratch ? 0.50 : 0.30))
                 knob.layer.cornerRadius = diameter / 2
-                knob.subviews.first?.frame = CGRect(x: diameter / 2 - 1.5, y: 4, width: 3, height: diameter * 0.26)
+                knob.subviews.first?.frame = CGRect(x: diameter / 2 - 1.5, y: scratch ? 10 : 4,
+                                                   width: 3, height: diameter * (scratch ? 0.15 : 0.26))
+                if scratch { scratchCaption?.frame = CGRect(x: 10, y: size.height / 2 - 12, width: max(0, size.width - 20), height: 24) }
             }
             return
         }
@@ -551,7 +649,10 @@ private final class PadSurface: UIView {
         ownership.clear()
         dialTouches.removeAll(keepingCapacity: true)
         stopLeverTimer()
+        for spring in leverSprings.values { spring.stopAnimation(true) }
+        leverSprings.removeAll()
         for marker in knobFaces { marker.transform = .identity }
+        scratchAngle = 0
         pulseQueues.removeAll(keepingCapacity: true)
         pulseGeneration &+= 1
         for dial in dialViews { dial.alpha = 1 }
@@ -578,7 +679,10 @@ private final class PadSurface: UIView {
             let point = touch.location(in: self)
             if let arcade, let index = arcade.dials.firstIndex(where: { $0.contains(point) }) {
                 guard !dialTouches.values.contains(where: { $0.index == index }) else { continue }
+                stopLeverSpring(index)
                 var input = DialTouch(index: index, x: point.x)
+                input.startAngle = scratchAngle
+                input.lastTimestamp = touch.timestamp
                 _ = input.rotary.update(angle: arcade.dials[index].angle(at: point))
                 dialTouches[touch] = input
                 dialViews[index].alpha = 0.75
@@ -607,13 +711,19 @@ private final class PadSurface: UIView {
         for (_, (touch, sample)) in ordered {
             let point = sample.location(in: self)
             if var input = dialTouches[touch], let dial = arcade?.dials[input.index] {
+                guard sample.timestamp > input.lastTimestamp else { continue }
+                input.lastTimestamp = sample.timestamp
                 let steps: Int
                 if arcadePreset == .sdvx {
                     if laserLever {
-                        let previous = input.deflection
+                        let previousDirection = LaserLever.direction(for: input.deflection)
                         input.deflection = LaserLever.deflection(deltaX: point.x - input.startX,
                                                                  width: dial.frame.width, sensitivity: laserSensitivity)
-                        if LaserLever.interval(deflection: previous) == nil || (previous < 0) != (input.deflection < 0) {
+                        let direction = LaserLever.direction(for: input.deflection)
+                        if direction != previousDirection {
+                            stopPulses(dial: input.index)
+                            // The prior direction cannot remain held into neutral or a reversal.
+                            guard dialTouches[touch] != nil else { continue }
                             input.nextPulse = 0
                         }
                         knobFaces[input.index].transform = CGAffineTransform(
@@ -626,9 +736,11 @@ private final class PadSurface: UIView {
                     }
                 } else {
                     steps = input.rotary.update(angle: dial.angle(at: point))
+                    scratchAngle = (input.startAngle + input.rotary.travel).truncatingRemainder(dividingBy: 2 * .pi)
+                    knobFaces[input.index].transform = CGAffineTransform(rotationAngle: scratchAngle)
                 }
                 input.lastX = point.x
-                if steps != 0 {
+                if steps != 0, arcadePreset == .sdvx {
                     input.visualAngle += CGFloat(steps) * RotarySteps.step
                     knobFaces[input.index].transform = CGAffineTransform(rotationAngle: input.visualAngle)
                 }
@@ -658,14 +770,41 @@ private final class PadSurface: UIView {
             if let input = dialTouches.removeValue(forKey: touch) {
                 dialViews[input.index].alpha = 1
                 if arcadePreset == .sdvx && laserLever {
-                    pulseQueues[input.index]?.pending.removeAll(keepingCapacity: true)
-                    UIView.animate(withDuration: 0.19, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-                        self.knobFaces[input.index].transform = .identity
-                    }
+                    stopPulses(dial: input.index)
+                    recenterLever(input.index)
                 }
             }
         }
         if dialTouches.isEmpty { stopLeverTimer() }
+    }
+
+    private func stopLeverSpring(_ dial: Int) {
+        guard let spring = leverSprings.removeValue(forKey: dial) else { return }
+        spring.stopAnimation(true)
+        knobFaces[dial].transform = .identity
+    }
+
+    private func recenterLever(_ dial: Int) {
+        guard knobFaces.indices.contains(dial) else { return }
+        stopLeverSpring(dial)
+        if UIAccessibility.isReduceMotionEnabled {
+            knobFaces[dial].transform = .identity
+            return
+        }
+        let knob = knobFaces[dial]
+        let spring = UIViewPropertyAnimator(duration: 0.36, dampingRatio: 0.58) {
+            knob.transform = .identity
+        }
+        leverSprings[dial] = spring
+        spring.addCompletion { [weak self, weak spring] _ in
+            guard let self, self.leverSprings[dial] === spring else { return }
+            self.leverSprings.removeValue(forKey: dial)
+        }
+        spring.startAnimation()
+    }
+
+    private func stopPulses(dial: Int) {
+        if let key = pulseQueues.removeValue(forKey: dial)?.held { onUp?(key) }
     }
 
     private func startLeverTimer() {
@@ -696,17 +835,26 @@ private final class PadSurface: UIView {
     }
 
     private func enqueuePulses(_ key: String, count: Int, dial: Int) {
+        if arcadePreset == .iidx, let previous = pulseQueues[dial]?.direction, previous != key {
+            let generation = pulseGeneration
+            stopPulses(dial: dial)
+            guard generation == pulseGeneration else { return }
+        }
         var queue = pulseQueues[dial, default: PulseQueue()]
-        let room = max(0, 6 - queue.pending.count)
+        queue.direction = key
+        // At most 100 ms of delayed scratch steps; preserve real angular
+        // travel in the model, but don't replay stale keyboard inputs.
+        let capacity = arcadePreset == .iidx ? 4 : laserLever ? 1 : 6
+        let room = max(0, capacity - queue.pending.count)
         queue.pending.append(contentsOf: repeatElement(key, count: min(count, room)))
         let start = !queue.running
         queue.running = true
         pulseQueues[dial] = queue
-        if start { playNextPulse(dial: dial, generation: pulseGeneration) }
+        if start { playNextPulse(dial: dial, generation: pulseGeneration, id: queue.id) }
     }
 
-    private func playNextPulse(dial: Int, generation: Int) {
-        guard generation == pulseGeneration, var queue = pulseQueues[dial] else { return }
+    private func playNextPulse(dial: Int, generation: Int, id: UUID) {
+        guard generation == pulseGeneration, var queue = pulseQueues[dial], queue.id == id else { return }
         guard !queue.pending.isEmpty else {
             pulseQueues.removeValue(forKey: dial)
             return
@@ -718,11 +866,12 @@ private final class PadSurface: UIView {
         // A short visible hold instead of a same-tick down/up. Each rotary
         // schedules its own pulse train without blocking other inputs.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.018) { [weak self] in
-            guard let self, generation == self.pulseGeneration, self.pulseQueues[dial]?.held == key else { return }
+            guard let self, generation == self.pulseGeneration, self.pulseQueues[dial]?.id == id,
+                  self.pulseQueues[dial]?.held == key else { return }
             self.pulseQueues[dial]?.held = nil
             self.onUp?(key)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.007) { [weak self] in
-                self?.playNextPulse(dial: dial, generation: generation)
+                self?.playNextPulse(dial: dial, generation: generation, id: id)
             }
         }
     }

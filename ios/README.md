@@ -24,6 +24,10 @@ xcodebuild -project OpenController.xcodeproj -scheme OpenController \
   ALWAYS_SEARCH_USER_PATHS=NO build
 ```
 
+## Top bar
+
+Tap the left arrow or swipe the top bar left to hide it. Tap or swipe the remaining arrow right to bring it back.
+
 ## Connect
 
 1. Connect the unlocked device by USB and trust the computer if prompted.
@@ -42,13 +46,13 @@ swiftc Sources/TaikoGeometry.swift Tests/TaikoGeometryTests.swift -o "$out/taiko
 
 ## Arcade controls
 
-For IIDX, turn a finger around the scratch pad. To swap its side without changing the key map, open the layout menu while in IIDX and choose **Turntable: Move Right** or **Turntable: Move Left**.
+For IIDX, use a circular finger motion on the platter and reverse direction to scratch back. Detents send Q or E presses. Fast bursts may exceed the keyboard pulse rate; a short queue favors fresh input and drops the previous direction when you reverse. Bind both directions in your game or emulator. The USB bridge sends keyboard events, not an analog turntable axis. To swap its side without changing the key map, open the layout menu while in IIDX and choose **Turntable: Move Right** or **Turntable: Move Left**.
 
-For SDVX, select **Laser mode** from the layout menu. **Swipe** sends relative pulses as you drag horizontally. **Lever** sends repeated pulses while held off center and returns to center on release. **Laser sensitivity** is also saved. The left and right controls work independently of each other and the note pads. There is no Absolute or Assist mode: this build sends key presses, not analog or absolute axes. Bind the keys from the table in the destination game. Compatibility and timing vary by game and host; rotary timing has not been measured on hardware.
+For SDVX, select **Laser mode** from the layout menu. **Swipe** sends relative pulses as you drag horizontally. **Lever** sends repeated pulses while held off center and springs back to center on release. Returning to neutral, reversing direction, or lifting releases the previous direction immediately. **Laser sensitivity** is also saved. The left and right controls work independently of each other and the note pads. There is no Absolute or Assist mode: this build sends key presses, not analog or absolute axes. Bind the keys from the table in the destination game. Compatibility and timing vary by game and host; rotary timing has not been measured on hardware.
 
 ## Trackpad and Tablet
 
-In Trackpad mode, slide one finger to move the pointer or two to scroll. Press a click button; keep it held with one finger and move on the pad with another to drag. In Tablet mode, the pad maps directly to the host’s primary display. Touch to press and drag, then lift to release. No pressure data is sent.
+In Trackpad mode, tap with one finger for a left click or two for a right click. Move with one finger and scroll with two. Hold the left-click button with one finger and move on the pad with another to drag. In Tablet mode, open **Tablet Area** to save the width, height, and position of the active area. That area maps to the full host primary display. Touch inside it to press and drag, then lift to release. No pressure data is sent. Native gestures such as pinch-to-zoom and Spaces swipes are not sent.
 
 Pair the desktop with the matching pointer mode (`--pointer trackpad|tablet` previews events, and `--emit-pointer trackpad|tablet` enables macOS cursor output). These sessions use OC2; keyboard layouts keep using OC1. Switching between keyboard and pointer modes or between Trackpad and Tablet releases input and closes the current session, so reconnect the desktop with the matching mode. Physical USB and desktop pointer behavior are not covered by the geometry tests.
 
