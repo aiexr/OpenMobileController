@@ -34,8 +34,8 @@ python3 desktop/open_controller_gui.py
 
 1. Plug in and unlock your iPhone, then open OpenController on it.
 2. Select **Keyboard** (default), **Gamepad** (experimental), **Trackpad**,
-   **Tablet**, or **MIDI**. The source app offers Trackpad and Tablet on
-   macOS and Windows. MIDI is Mac-only.
+   **Tablet**, or **MIDI**. The source app offers Trackpad on macOS, Windows
+   and Linux. Tablet is available on macOS and Windows. MIDI is Mac-only.
    Choose the matching phone mode for Gamepad, Trackpad or Tablet; MIDI uses
    a button layout on the phone.
 3. Enter the phone's six-digit code. Choose **Test Input** (called
@@ -58,6 +58,20 @@ permission; Test Input never requests or needs it. Windows games may ignore
 software-generated input. Linux keyboard output requires the optional `evdev`
 package and existing
 `/dev/uinput` access.
+
+### Trackpad on Linux (source only)
+
+Choose **Trackpad** on both devices. **Test Input** or `--pointer trackpad`
+previews without creating a device. **Enable Trackpad** or `--emit-pointer
+trackpad` creates a temporary virtual mouse for relative motion, left and
+right clicks, dragging and two-axis scrolling. Stop or disconnect to release
+held buttons and close the device. Absolute Tablet is not supported for live
+output on Linux; the CLI can still preview it with `--pointer tablet`.
+
+Live Trackpad uses the same optional `evdev` package and existing write access
+to `/dev/uinput` as Linux keyboard output. There are no setup or permission
+changes. USB and pointer delivery have not been verified on hardware.
+Existing downloads are unchanged.
 
 ### Trackpad and Tablet on macOS and Windows
 
@@ -200,7 +214,7 @@ not needed for MIDI. Neither mode configures IAC or other system MIDI routes.
   and pointer output need Accessibility permission for the app itself; MIDI
   and Test Input do not. The USB helper is separate.
 - Windows and Linux packages support Keyboard and Gamepad preview. Live
-  Gamepad is Linux-only. For Windows Trackpad and Tablet, use the source
-  instructions above. Neither package installs USB helpers or changes
+  Gamepad is Linux-only. For Linux Trackpad or Windows Trackpad and Tablet,
+  use the source instructions above. Neither package installs USB helpers or changes
   permissions. The hosted release build checks GUI startup; that is not a
   physical USB or gameplay test.

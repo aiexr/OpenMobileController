@@ -79,7 +79,7 @@ class GamepadTests(TestCase):
 
     def gui_session(self, connection, *, live=False):
         self.resources.enter_context(mock.patch.object(gui, "connect", return_value=connection))
-        for adapter in ("live_keyboard", "live_pointer", "mac_midi"):
+        for adapter in ("live_keyboard", "live_pointer_output", "mac_midi"):
             self.resources.enter_context(mock.patch.object(gui, adapter, side_effect=AssertionError(adapter)))
         return gui.DesktopSession(live=live, manual=True, mode="gamepad")
 

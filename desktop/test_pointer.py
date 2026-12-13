@@ -1,11 +1,15 @@
 """OC2 receiver and native event selection, tested without posting any input."""
+from contextlib import ExitStack
 import ctypes
 import struct
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
 
-from open_controller import PointerModeMismatch, ProtocolError, live_pointer, mac_pointer, main, run_pointer_session, windows_keyboard
+from open_controller import (
+    PointerModeMismatch, ProtocolError, live_pointer, live_pointer_output, mac_pointer,
+    main, run_pointer_session, windows_keyboard,
+)
 from open_controller_gui import DesktopSession
 from test_open_controller import Connection
 
@@ -69,10 +73,11 @@ class PointerSessionTests(unittest.TestCase):
         self.session("trackpad", b"NO\nD MouseL\n", failure=ProtocolError)
         self.record.assert_not_called()
 
-    def test_preview_routes_to_loopback_without_native_adapter(self):
+    @patch("open_controller.platform.system", return_value="Linux")
+    def test_preview_routes_to_loopback_without_native_adapter(self, _host):
         with patch("open_controller.getpass.getpass", return_value="024681"), patch(
             "open_controller.socket.create_connection"
-        ) as connect, patch("open_controller.live_pointer") as native, patch("builtins.print") as log:
+        ) as connect, patch("open_controller.live_pointer_output") as native, patch("builtins.print") as log:
             connection = connect.return_value.__enter__.return_value
             connection.recv.side_effect = [b"OK\nA 0 9999\n", b""]
             self.assertEqual(main(["--pointer", "tablet"]), 0)
@@ -89,6 +94,138 @@ class PointerSessionTests(unittest.TestCase):
             host.return_value = "Linux"
             with self.assertRaisesRegex(OSError, "macOS and Windows"):
                 live_pointer()
+
+
+class LinuxPointerTests(unittest.TestCase):
+    def setUp(self):
+        resources = ExitStack()
+        self.addCleanup(resources.close)
+        resources.enter_context(patch("open_controller.platform.system", return_value="Linux"))
+        self.codes = SimpleNamespace(EV_KEY=1, EV_REL=2, REL_X=0, REL_Y=1, REL_WHEEL=8,
+                                     REL_HWHEEL=6, BTN_LEFT=272, BTN_RIGHT=273, BUS_VIRTUAL=6)
+        self.device = Mock()
+        self.open_device = Mock(return_value=self.device)
+        self.attach_error = type("UInputError", (Exception,), {})
+        resources.enter_context(patch.dict("sys.modules", {
+            "evdev": SimpleNamespace(ecodes=self.codes),
+            "evdev.uinput": SimpleNamespace(UInput=self.open_device, UInputError=self.attach_error),
+        }))
+
+    @patch("builtins.print")
+    @patch("open_controller.getpass.getpass", return_value="024681")
+    @patch("open_controller.socket.create_connection")
+    def test_cli_relative_only_batches_each_nonzero_frame(self, connect, _prompt, _print):
+        conn = connect.return_value.__enter__.return_value
+        conn.recv.side_effect = [b"OK\nM -2048 2048\nM 0 0\nM 0 -1\nS -2 3\nS 0 0\nS 0 -120\nS 1 0\n", b""]
+        self.assertEqual(main(["--emit-pointer", "trackpad"]), 0)
+        conn.sendall.assert_called_once_with(b"OC2 024681\n")
+        self.open_device.assert_called_once()
+        caps, = self.open_device.call_args.args
+        options = self.open_device.call_args.kwargs
+        c = self.codes
+        self.assertEqual(set(caps), {c.EV_REL, c.EV_KEY})
+        self.assertCountEqual(caps[c.EV_REL], [c.REL_X, c.REL_Y, c.REL_WHEEL, c.REL_HWHEEL])
+        self.assertCountEqual(caps[c.EV_KEY], [c.BTN_LEFT, c.BTN_RIGHT])
+        self.assertEqual((options["bustype"], options["devnode"]), (c.BUS_VIRTUAL, "/dev/uinput"))
+        self.assertEqual(self.device.mock_calls, [
+            call.write(c.EV_REL, c.REL_X, -2048), call.write(c.EV_REL, c.REL_Y, 2048), call.syn(),
+            call.write(c.EV_REL, c.REL_Y, -1), call.syn(),
+            call.write(c.EV_REL, c.REL_WHEEL, 3), call.write(c.EV_REL, c.REL_HWHEEL, -2), call.syn(),
+            call.write(c.EV_REL, c.REL_WHEEL, -120), call.syn(),
+            call.write(c.EV_REL, c.REL_HWHEEL, 1), call.syn(), call.close(),
+        ])
+
+    def test_drag_releases_in_reverse_order_on_reset_and_eof(self):
+        conn = Connection([b"OK\nD MouseL\nD MouseL\nM 4 0\nD MouseR\nR\nU MouseR\nD MouseL\n"])
+        with live_pointer_output("trackpad") as emit:
+            run_pointer_session(conn, "024681", "trackpad", emit)
+        c = self.codes
+        self.assertEqual(self.device.mock_calls, [
+            call.write(c.EV_KEY, c.BTN_LEFT, 1), call.syn(),
+            call.write(c.EV_REL, c.REL_X, 4), call.syn(),
+            call.write(c.EV_KEY, c.BTN_RIGHT, 1), call.syn(),
+            call.write(c.EV_KEY, c.BTN_RIGHT, 0), call.syn(),
+            call.write(c.EV_KEY, c.BTN_LEFT, 0), call.syn(),
+            call.write(c.EV_KEY, c.BTN_LEFT, 1), call.syn(),
+            call.write(c.EV_KEY, c.BTN_LEFT, 0), call.syn(), call.close(),
+        ])
+
+    def test_absolute_motion_aborts_and_releases_before_close(self):
+        conn = Connection([b"OK\nD MouseR\nA 20 15\n"])
+        with self.assertRaises(PointerModeMismatch), live_pointer_output("trackpad") as emit:
+            run_pointer_session(conn, "024681", "trackpad", emit)
+        c = self.codes
+        self.assertEqual(self.device.mock_calls, [
+            call.write(c.EV_KEY, c.BTN_RIGHT, 1), call.syn(),
+            call.write(c.EV_KEY, c.BTN_RIGHT, 0), call.syn(), call.close(),
+        ])
+
+    def test_failed_down_and_release_syn_retry_only_uncertain_button(self):
+        self.device.syn.side_effect = [None, OSError("down failed"), OSError("up failed"), None, None]
+        self.device.close.side_effect = OSError("close failed")
+        conn = Connection([b"OK\nD MouseL\nD MouseR\n"])
+        with self.assertRaisesRegex(OSError, "down failed"), live_pointer_output("trackpad") as emit:
+            run_pointer_session(conn, "024681", "trackpad", emit)
+        c = self.codes
+        self.assertEqual(self.device.mock_calls, [
+            call.write(c.EV_KEY, c.BTN_LEFT, 1), call.syn(),
+            call.write(c.EV_KEY, c.BTN_RIGHT, 1), call.syn(),
+            call.write(c.EV_KEY, c.BTN_RIGHT, 0), call.syn(),
+            call.write(c.EV_KEY, c.BTN_LEFT, 0), call.syn(),
+            call.write(c.EV_KEY, c.BTN_RIGHT, 0), call.syn(), call.close(),
+        ])
+
+    def test_partial_motion_failure_never_releases_unpressed_buttons(self):
+        self.device.write.side_effect = [None, OSError("motion failed")]
+        with self.assertRaisesRegex(OSError, "motion failed"), live_pointer_output("trackpad") as emit:
+            emit("M", 5, 8)
+        c = self.codes
+        self.assertEqual(self.device.mock_calls, [
+            call.write(c.EV_REL, c.REL_X, 5), call.write(c.EV_REL, c.REL_Y, 8), call.close(),
+        ])
+
+    @patch("open_controller_gui.connect")
+    def test_gui_preview_and_stop_only_release_posted_buttons(self, connect):
+        conn = connect.return_value.__enter__.return_value
+        conn.recv.side_effect = [b"OK\nM 2 4\n", b""]
+        preview = DesktopSession(live=False, manual=True, mode="trackpad")
+        preview.run("024681")
+        self.assertEqual(preview.last_input_status(), "Move: 2, 4")
+        self.open_device.assert_not_called()
+
+        session = DesktopSession(live=True, manual=True, mode="trackpad")
+
+        def frames():
+            yield b"OK\nD MouseL\n"
+            session.stop()
+            yield b"D MouseR\nM 1 2\n"
+            yield b""
+
+        conn.recv.side_effect = frames()
+        session.run("024681")
+        c = self.codes
+        self.assertEqual(self.device.mock_calls, [
+            call.write(c.EV_KEY, c.BTN_LEFT, 1), call.syn(),
+            call.write(c.EV_KEY, c.BTN_LEFT, 0), call.syn(), call.close(),
+        ])
+
+    def test_setup_errors_explain_required_access_and_dependency(self):
+        self.open_device.side_effect = self.attach_error("denied")
+        with self.assertRaisesRegex(OSError, "/dev/uinput"), live_pointer_output("trackpad"):
+            self.fail("opened a denied device")
+        with patch.dict("sys.modules", {"evdev": None}):
+            with self.assertRaisesRegex(OSError, "evdev"), live_pointer_output("trackpad"):
+                self.fail("opened a device without evdev")
+        self.assertEqual(self.device.mock_calls, [])
+
+    @patch("builtins.print")
+    @patch("open_controller.getpass.getpass", return_value="024681")
+    @patch("open_controller.socket.create_connection")
+    def test_cli_live_tablet_rejected_before_usb(self, connect, _prompt, output):
+        self.assertEqual(main(["--emit-pointer", "tablet"]), 1)
+        self.assertIn("--pointer tablet", output.call_args.args[0])
+        connect.assert_not_called()
+        self.open_device.assert_not_called()
 
 
 class WindowsPointerTests(unittest.TestCase):

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
 import ctypes
 import getpass
 import platform
@@ -137,6 +137,19 @@ POINTER_MOTION = re.compile(rb"(M|S|A) (-?[0-9]{1,4}) (-?[0-9]{1,4})")
 PointerEmit = Callable[[str, int, int], None]
 
 
+@contextmanager
+def _pointer_cleanup(cleanup: Callable[[], None]) -> Iterator[None]:
+    """Report cleanup failures only when they aren't hiding a session failure."""
+    try:
+        yield
+    except BaseException:
+        with suppress(Exception):
+            cleanup()
+        raise
+    else:
+        cleanup()
+
+
 def run_pointer_session(
     connection: socket.socket, token: str, mode: str, emit: PointerEmit, *, idle_timeout: float = 15.0,
     on_paired: Callable[[], None] | None = None,
@@ -149,7 +162,7 @@ def run_pointer_session(
     connection.sendall(f"OC2 {token}\n".encode("ascii"))
     if reader.read(PAIR_TIMEOUT) != b"OK":
         raise ProtocolError("Pointer pairing rejected; check the code and selected mode.")
-    try:
+    with _pointer_cleanup(buttons.release):
         if on_paired is not None:
             on_paired()
         while (frame := reader.read(idle_timeout)) is not None:
@@ -183,8 +196,6 @@ def run_pointer_session(
                     raise PointerModeMismatch("Pointer modes do not match.")
                 raise ProtocolError("Pointer frame exceeds limits or does not match the selected mode.")
             emit(op, x, y)
-    finally:
-        buttons.release()
 
 
 def mac_double_click_interval() -> float:
@@ -403,6 +414,71 @@ def live_pointer() -> PointerEmit:
     raise OSError("Live pointer output is available on macOS and Windows only.")
 
 
+@contextmanager
+def linux_trackpad() -> Iterator[PointerEmit]:
+    try:
+        from evdev import ecodes
+        from evdev.uinput import UInput, UInputError
+    except ImportError as exc:
+        raise OSError("Linux Trackpad output requires the optional Python evdev package.") from exc
+
+    codes = {"MouseL": ecodes.BTN_LEFT, "MouseR": ecodes.BTN_RIGHT}
+    capabilities = {
+        ecodes.EV_KEY: list(codes.values()),
+        ecodes.EV_REL: [ecodes.REL_X, ecodes.REL_Y, ecodes.REL_WHEEL, ecodes.REL_HWHEEL],
+    }
+    try:
+        device = UInput(capabilities, name="OpenController Trackpad", bustype=ecodes.BUS_VIRTUAL,
+                        vendor=0, product=0, devnode="/dev/uinput")
+    except (OSError, UInputError) as exc:
+        raise OSError(f"Could not open /dev/uinput with your current access: {exc}") from exc
+
+    def post_button(name: str, down: bool) -> None:
+        device.write(ecodes.EV_KEY, codes[name], int(down))
+        device.syn()
+
+    # Track actual output separately from phone state. Keys records the down
+    # before write and forgets it only after the up and its syn both succeed.
+    buttons = Keys(post_button)
+
+    def emit(op: str, x: int, y: int) -> None:
+        if op in codes:
+            (buttons.down if x else buttons.up)(op)
+            return
+        if op == "M":
+            if x:
+                device.write(ecodes.EV_REL, ecodes.REL_X, x)
+            if y:
+                device.write(ecodes.EV_REL, ecodes.REL_Y, y)
+        elif op == "S":
+            if y:
+                device.write(ecodes.EV_REL, ecodes.REL_WHEEL, y)
+            if x:
+                device.write(ecodes.EV_REL, ecodes.REL_HWHEEL, x)
+        else:
+            raise ValueError("Linux Trackpad supports relative pointer input only.")
+        if x or y:
+            device.syn()
+
+    with _pointer_cleanup(device.close), _pointer_cleanup(buttons.release):
+        yield emit
+
+
+@contextmanager
+def _native_pointer_output() -> Iterator[PointerEmit]:
+    yield live_pointer()
+
+
+def live_pointer_output(mode: str) -> AbstractContextManager[PointerEmit]:
+    # Reject unsupported modes before prompting or connecting, but defer all
+    # native setup until the caller actually enters the output context.
+    if platform.system() == "Linux":
+        if mode != "trackpad":
+            raise OSError("Live Tablet is unsupported on Linux. Use --pointer tablet to preview or --emit-pointer trackpad for relative input.")
+        return linux_trackpad()
+    return _native_pointer_output()
+
+
 def windows_keyboard() -> Emit:
     event, send = _windows_input()
     event.type = 1  # INPUT_KEYBOARD
@@ -606,7 +682,7 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Log input without changing desktop state (default).")
     mode.add_argument("--emit-keys", action="store_true", help="Opt into real local input on supported hosts.")
-    mode.add_argument("--emit-pointer", choices=("trackpad", "tablet"), help="Opt into live local pointer output on macOS or Windows.")
+    mode.add_argument("--emit-pointer", choices=("trackpad", "tablet"), help="Opt into live local pointer output on macOS, Windows or Linux (Trackpad only on Linux).")
     mode.add_argument("--pointer", choices=("trackpad", "tablet"), help="Preview an OC2 pointer session without emitting OS input.")
     mode.add_argument("--emit-midi", action="store_true", help="Route OC1 pad presses to the OpenController MIDI source (macOS).")
     mode.add_argument("--check-midi", action="store_true", help="Check macOS CoreMIDI source creation and cleanup without sending notes or connecting to the phone.")
@@ -636,6 +712,7 @@ def main(argv: list[str] | None = None) -> int:
             print("CoreMIDI ready: temporary OpenController MIDI source created and removed. "
                   "No notes sent; phone and DAW delivery were not tested.")
             return 0
+        pointer_output = live_pointer_output(args.emit_pointer) if args.emit_pointer else None
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
             token = getpass.getpass("Six-digit code from the phone: ")
@@ -653,8 +730,8 @@ def main(argv: list[str] | None = None) -> int:
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             pointer_mode = args.pointer or args.emit_pointer
             if pointer_mode:
-                if args.emit_pointer:
-                    pointer = live_pointer()
+                if pointer_output is not None:
+                    pointer = cleanup.enter_context(pointer_output)
                     print("Live local pointer input enabled. Press Ctrl+C to stop.", file=sys.stderr)
                 else:
                     pointer = lambda op, x, y: print(f"{op} {x} {y}", flush=True)

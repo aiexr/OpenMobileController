@@ -17,7 +17,7 @@ import open_controller_gamepad as gamepad
 from open_controller import (
     DEFAULT_MIDI_SETTINGS, DEFAULT_PORT, LOOPBACK, MIDI_BASE_MAX, MIDI_PAD_OFFSETS, PAIR_TOKEN,
     CoreMIDIError, InputAccessError, PointerModeMismatch, ProtocolError,
-    live_keyboard, live_pointer, mac_input_access_status, mac_midi, request_mac_keyboard_access,
+    live_keyboard, live_pointer_output, mac_input_access_status, mac_midi, request_mac_keyboard_access,
     run_pointer_session, run_session, validate_midi_settings,
 )
 
@@ -212,7 +212,7 @@ class DesktopSession:
             raise ValueError("Enter the six-digit code from your iPhone.")
         with ExitStack() as cleanup:
             pointer_mode = self.mode in ("trackpad", "tablet")
-            pointer = live_pointer() if pointer_mode and self.live else None
+            pointer = cleanup.enter_context(live_pointer_output(self.mode)) if pointer_mode and self.live else None
             emit = None
             if self.live and self.mode == "keyboard":
                 emit = cleanup.enter_context(live_keyboard())
@@ -304,8 +304,10 @@ def main() -> int:
     manual = tk.BooleanVar(value=False)
     host = platform.system()
     modes = {"Keyboard": "keyboard"}
+    if host in ("Darwin", "Windows", "Linux"):
+        modes["Trackpad"] = "trackpad"
     if host in ("Darwin", "Windows"):
-        modes |= {"Trackpad": "trackpad", "Tablet": "tablet"}
+        modes["Tablet"] = "tablet"
     if host == "Darwin":
         modes["MIDI"] = "midi"
     modes["Gamepad"] = "gamepad"
@@ -490,7 +492,10 @@ def main() -> int:
                 if preview_only else
                 "Experimental. Select Gamepad on the phone. Test Input previews only. Enable Gamepad needs evdev and /dev/uinput access."
             ),
-            "Trackpad": "Choose Trackpad on the phone. One finger moves, two scroll.",
+            "Trackpad": (
+                "Choose Trackpad on the phone. One finger moves, two scroll."
+                + (" Enable Trackpad needs evdev and /dev/uinput access." if host == "Linux" else "")
+            ),
             "Tablet": "Choose Tablet on the phone. The touch surface maps to your main display.",
             "MIDI": "Choose a pad layout on the phone. Preview MIDI shows notes without sending them. Enable MIDI opens the OpenController MIDI source for your DAW.",
         }[chosen])
