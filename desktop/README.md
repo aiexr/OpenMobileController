@@ -23,12 +23,34 @@ The protocol and cleanup paths are tested with mock sockets and no key injection
 python3 -m unittest discover -s desktop -v
 ```
 
-### Input monitor
+### Desktop app
 
-With Python's optional Tk support installed, run `python3 desktop/open_controller_gui.py`.
-Enter the phone's code, choose **Pair & Start**, and press a pad on the phone to see the
-input under **Test input**. The window never sends keys to the OS; use the CLI's
-explicit opt-in for gameplay. The monitor has not been visually tested across platforms.
+Open the **OpenController** desktop app. If you're running the source instead,
+use a Python installation with Tk:
+
+```sh
+python3 desktop/open_controller_gui.py
+```
+
+1. Plug in and unlock your iPhone, then open OpenController on it.
+2. Enter the phone's six-digit code. Choose **Test Input** to check the connection
+   without sending keys, or **Enable Keyboard** to use it in a game.
+3. When it says **Keyboard on**, switch to your game. OpenController sends to
+   the foreground app. Use **Stop** or unplug to end the session and release
+   anything the app was holding.
+
+The desktop app starts and stops `iproxy` automatically if installed. On macOS,
+`brew install libusbmuxd` installs it. If you've started `iproxy` yourself on
+port 47823, select **Use existing USB helper**. Windows and Linux need a working
+local `iproxy` setup or manual forwarding. The app won't install drivers, change
+permissions on its own, or listen on your network.
+
+On Mac, choose **Allow Keyboard Control…** if macOS blocks keyboard output,
+then enable the app (or its Python launcher when running from source) in
+**System Settings → Privacy & Security → Accessibility**. Test Input does
+not need that permission. Windows games may ignore software-generated input.
+Linux keyboard output requires the optional `evdev` package and existing
+`/dev/uinput` access.
 
 ### Packages
 
@@ -45,7 +67,7 @@ The two portable archives require Python 3.10 or later on macOS, Windows, or Lin
 On Windows, replace `python3` with `py -3`. The monitor also needs Tk and a
 graphical session. Linux key output from the portable CLI still needs evdev and
 existing uinput access. The phone still needs the separate USB forwarding step;
-neither package includes iproxy.
+neither package includes iproxy. The desktop app starts it when it is installed.
 
 The manually triggered **OpenController desktop builds** workflow packages
 unsigned executables for macOS (Apple silicon), Windows (x64), and Ubuntu 22.04

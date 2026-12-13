@@ -51,7 +51,11 @@ jobs:
         run: |
           python -c "import tkinter"
           python -m PyInstaller --noconfirm --onefile --console --distpath bundle --name open-controller desktop/open_controller.py
-          python -m PyInstaller --noconfirm --onedir --windowed --distpath bundle --name open-controller-monitor desktop/open_controller_gui.py
+          gui_options=()
+          if [[ "${{ runner.os }}" == "macOS" ]]; then
+            gui_options=(--osx-bundle-identifier com.aiexr.opencontroller.desktop)
+          fi
+          python -m PyInstaller --noconfirm --onedir --windowed --distpath bundle --name OpenController "${gui_options[@]}" desktop/open_controller_gui.py
           "./bundle/open-controller${SUFFIX}" --help
           cp desktop/README.md bundle/Desktop.md
           cp LICENSE bundle/LICENSE

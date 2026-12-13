@@ -218,6 +218,26 @@ def linux_keyboard() -> Iterator[Emit]:
         device.close()
 
 
+@contextmanager
+def live_keyboard() -> Iterator[Emit]:
+    host = platform.system()
+    if host == "Linux":
+        with linux_keyboard() as emit:
+            yield emit
+        return
+    factory = {"Darwin": mac_keyboard, "Windows": windows_keyboard}.get(host)
+    if not factory:
+        raise OSError("Keyboard output is available on macOS, Windows and Linux only.")
+    yield factory()
+
+
+def request_mac_keyboard_access() -> bool:
+    cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    cg.CGRequestPostEventAccess.argtypes = []
+    cg.CGRequestPostEventAccess.restype = ctypes.c_bool
+    return bool(cg.CGRequestPostEventAccess())
+
+
 def dry_run(key: str, down: bool) -> None:
     print(f"{'down' if down else 'up'} {key}", flush=True)
 
@@ -244,14 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         with ExitStack() as cleanup:
             emit = dry_run
             if args.emit_keys:
-                host = platform.system()
-                if host == "Linux":
-                    emit = cleanup.enter_context(linux_keyboard())
-                else:
-                    factory = {"Darwin": mac_keyboard, "Windows": windows_keyboard}.get(host)
-                    if not factory:
-                        parser.error("real key events are currently available on macOS, Windows and Linux only")
-                    emit = factory()
+                emit = cleanup.enter_context(live_keyboard())
                 print("Live local keyboard input enabled. Press Ctrl+C to stop.", file=sys.stderr)
             conn = cleanup.enter_context(socket.create_connection((LOOPBACK, args.port), timeout=PAIR_TIMEOUT))
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
