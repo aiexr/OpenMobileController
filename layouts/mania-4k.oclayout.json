@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "name": "osu!mania 4K",
+  "orientation": "landscape",
+  "outputMode": "keyboard",
+  "controls": [
+    {
+      "id": "lane-1",
+      "label": "1",
+      "type": "button",
+      "bounds": {
+        "x": 0.02,
+        "y": 0.16,
+        "width": 0.24,
+        "height": 0.72
+      },
+      "binding": {
+        "key": "KeyD"
+      }
+    },
+    {
+      "id": "lane-2",
+      "label": "2",
+      "type": "button",
+      "bounds": {
+        "x": 0.26,
+        "y": 0.16,
+        "width": 0.24,
+        "height": 0.72
+      },
+      "binding": {
+        "key": "KeyF"
+      }
+    },
+    {
+      "id": "lane-3",
+      "label": "3",
+      "type": "button",
+      "bounds": {
+        "x": 0.5,
+        "y": 0.16,
+        "width": 0.24,
+        "height": 0.72
+      },
+      "binding": {
+        "key": "KeyJ"
+      }
+    },
+    {
+      "id": "lane-4",
+      "label": "4",
+      "type": "button",
+      "bounds": {
+        "x": 0.74,
+        "y": 0.16,
+        "width": 0.24,
+        "height": 0.72
+      },
+      "binding": {
+        "key": "KeyK"
+      }
+    }
+  ]
+}

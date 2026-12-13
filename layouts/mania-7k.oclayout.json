@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "name": "osu!mania 7K",
+  "orientation": "landscape",
+  "outputMode": "keyboard",
+  "controls": [
+    {
+      "id": "lane-1",
+      "label": "1",
+      "type": "button",
+      "bounds": {
+        "x": 0.02,
+        "y": 0.16,
+        "width": 0.1371,
+        "height": 0.72
+      },
+      "binding": {
+        "key": "KeyS"
+      }
+    },
+    {
+      "id": "lane-2",
+      "label": "2",
+      "type": "button",
+      "bounds": {
+        "x": 0.1571,
+        "y": 0.16,
+        "width": 0.1371,
+        "height": 0.72
+      },
+      "binding": {
+        "key": "KeyD"
+      }
+    },
+    {
+      "id": "lane-3",
+      "label": "3",
+      "type": "button",
+      "bounds": {
+        "x": 0.2942,
+        "y": 0.16,
+        "width": 0.1372,
+        "height": 0.72
+      },
+      "binding": {
+        "key": "KeyF"
+      }
+    },
+    {
+      "id": "lane-4",
+      "label": "4",
+      "type": "button",
+      "bounds": {
+        "x": 0.4314,
+        "y": 0.16,
+        "width": 0.1371,
+        "height": 0.72
+      },
+      "binding": {
+        "key": "Space"
+      }
+    },
+    {
+      "id": "lane-5",
+      "label": "5",
+      "type": "button",
+      "bounds": {
+        "x": 0.5685,
+        "y": 0.16,
+        "width": 0.1372,
+        "height": 0.72
+      },
+      "binding": {
+        "key": "KeyJ"
+      }
+    },
+    {
+      "id": "lane-6",
+      "label": "6",
+      "type": "button",
+      "bounds": {
+        "x": 0.7057,
+        "y": 0.16,
+        "width": 0.1371,
+        "height": 0.72
+      },
+      "binding": {
+        "key": "KeyK"
+      }
+    },
+    {
+      "id": "lane-7",
+      "label": "7",
+      "type": "button",
+      "bounds": {
+        "x": 0.8428,
+        "y": 0.16,
+        "width": 0.1372,
+        "height": 0.72
+      },
+      "binding": {
+        "key": "KeyL"
+      }
+    }
+  ]
+}
