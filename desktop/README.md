@@ -94,3 +94,20 @@ Set `--midi-base`, `--midi-channel`, or `--midi-velocity` to change those
 values. Releasing a pad, receiving release-all, or losing the connection
 releases the associated notes. No MIDI faders, knobs, or external hardware are
 required or emulated by this mode.
+
+### Windows and Linux native GUI downloads
+
+- **Windows x64:** Download and run `OpenController-Windows-x64.exe`. No Python
+  installation is required. You still need a working USB device setup with
+  `iproxy`; if using an existing local proxy, check **Use existing USB helper**.
+- **Linux x64:** Extract `OpenController-Linux-x64.tar.gz` and run
+  `./OpenController/OpenController` from the extracted directory. Keep the
+  bundled files together. Built on Ubuntu 22.04 for a compatible glibc-based
+  desktop with an available X11/XWayland display. No system Python is required.
+  The package bundles `evdev`, but live keyboard output still requires write
+  access to `/dev/uinput`. Use **Test Input** without that permission. Install
+  your distribution's `iproxy` separately or use an existing local proxy.
+- Both packages support keyboard mode. Live Trackpad, Tablet and MIDI modes
+  are currently Mac-only. Neither package installs USB helpers or changes
+  permissions. The hosted release build checks GUI startup; that is not a
+  physical USB or gameplay test.

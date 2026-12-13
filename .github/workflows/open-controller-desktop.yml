@@ -45,24 +45,70 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           python -m pip install "evdev==1.9.2"
-      - name: Build and smoke-test native binaries
+      - name: Install Linux smoke-test display
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            ubuntu_sources=/etc/apt/sources.list
+            if [[ -r /etc/apt/sources.list.d/ubuntu.sources ]]; then
+              ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+            fi
+            ubuntu_apt=(-o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=-)
+            sudo apt-get "${ubuntu_apt[@]}" update
+            sudo apt-get "${ubuntu_apt[@]}" install -y xvfb xauth
+          fi
+      - name: Build native binaries and test CLI startup
         env:
+          HOST: ${{ runner.os }}
           SUFFIX: ${{ matrix.exe }}
         run: |
           python -c "import tkinter"
           python -m PyInstaller --noconfirm --onefile --console --distpath bundle --name open-controller desktop/open_controller.py
-          gui_options=()
-          if [[ "${{ runner.os }}" == "macOS" ]]; then
-            gui_options=(--osx-bundle-identifier com.aiexr.opencontroller.desktop)
+          gui_options=(--onedir)
+          if [[ "$HOST" == "macOS" ]]; then
+            gui_options+=(--osx-bundle-identifier com.aiexr.opencontroller.desktop)
+          elif [[ "$HOST" == "Windows" ]]; then
+            gui_options=(--onefile)
           fi
-          python -m PyInstaller --noconfirm --onedir --windowed --distpath bundle --name OpenController "${gui_options[@]}" desktop/open_controller_gui.py
+          python -m PyInstaller --noconfirm --windowed --distpath bundle --name OpenController "${gui_options[@]}" desktop/packaged_gui.py
           "./bundle/open-controller${SUFFIX}" --help
+      - name: Launch packaged Windows GUI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stamp = Join-Path $env:RUNNER_TEMP "opencontroller-gui-ok"
+          $process = Start-Process -FilePath "bundle/OpenController.exe" -ArgumentList @("--packaging-smoke-stamp", "`"$stamp`"") -PassThru
+          if (-not $process.WaitForExit(30000)) {
+            $process.Kill()
+            throw "OpenController.exe startup timed out"
+          }
+          if ($process.ExitCode -ne 0 -or -not (Test-Path $stamp) -or (Get-Content $stamp) -ne "OK") {
+            throw "The packaged Windows GUI did not launch successfully."
+          }
+      - name: Launch packaged Linux GUI
+        if: runner.os == 'Linux'
+        run: |
+          stamp="$RUNNER_TEMP/opencontroller-gui-ok"
+          xvfb-run -a timeout 30s ./bundle/OpenController/OpenController --packaging-smoke-stamp "$stamp"
+          grep -qx OK "$stamp"
+      - name: Assemble release files
+        env:
+          HOST: ${{ runner.os }}
+        run: |
           cp desktop/README.md bundle/Desktop.md
           cp LICENSE bundle/LICENSE
           cp COPYING.GPL bundle/COPYING.GPL
-          tar -czf desktop-build.tar.gz -C bundle .
+          mkdir -p release
+          if [[ "$HOST" == "Windows" ]]; then
+            cp bundle/OpenController.exe release/OpenController-Windows-x64.exe
+            cp bundle/{Desktop.md,LICENSE,COPYING.GPL} release/
+          elif [[ "$HOST" == "Linux" ]]; then
+            tar -czf release/OpenController-Linux-x64.tar.gz -C bundle OpenController Desktop.md LICENSE COPYING.GPL
+          else
+            tar -czf release/OpenController-macOS-arm64-build.tar.gz -C bundle .
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: open-controller-${{ matrix.artifact }}
-          path: desktop-build.tar.gz
+          path: release/*
           if-no-files-found: error
