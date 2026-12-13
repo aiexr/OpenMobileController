@@ -5,7 +5,7 @@ final class ControllerViewController: UIViewController {
     private let surface = PadSurface()
     private let status = UILabel()
     private let code = UILabel()
-    private let picker = UISegmentedControl(items: ["4K", "7K"])
+    private let picker = UISegmentedControl(items: ["4K", "7K", "Taiko"])
     private var wasConnected = false
 
     override func viewDidLoad() {
@@ -18,6 +18,8 @@ final class ControllerViewController: UIViewController {
         title.text = "OpenController"
         title.font = .preferredFont(forTextStyle: .headline)
         title.textColor = .white
+        title.adjustsFontSizeToFitWidth = true
+        title.minimumScaleFactor = 0.7
         status.text = "USB listener paused"
         status.font = .preferredFont(forTextStyle: .caption1)
         status.textColor = .secondaryLabel
@@ -119,6 +121,10 @@ final class ControllerViewController: UIViewController {
     @objc private func switchLayout() { applyLayout(index: picker.selectedSegmentIndex) }
 
     private func applyLayout(index: Int) {
+        if index == 2 {
+            surface.setKeys(TaikoGeometry.keys, taiko: true)
+            return
+        }
         let keys = index == 1 ? ["KeyS", "KeyD", "KeyF", "Space", "KeyJ", "KeyK", "KeyL"] :
             ["KeyD", "KeyF", "KeyJ", "KeyK"]
         surface.setKeys(keys)
@@ -132,6 +138,8 @@ private final class PadSurface: UIView {
 
     private var keys: [String] = []
     private var padViews: [UILabel] = []
+    private var isTaiko = false
+    private var drumLayers: [CAShapeLayer] = []
     private var active: [UITouch: Int] = [:]
     private var counts: [Int: Int] = [:]
 
@@ -144,9 +152,18 @@ private final class PadSurface: UIView {
 
     required init?(coder: NSCoder) { fatalError("Storyboard initialization is not supported") }
 
-    func setKeys(_ keys: [String]) {
+    func setKeys(_ keys: [String], taiko: Bool = false) {
         clear(emit: true)
         self.keys = keys
+        isTaiko = taiko
+        drumLayers.forEach { $0.removeFromSuperlayer() }
+        drumLayers = taiko ? keys.map { _ in
+            let shape = CAShapeLayer()
+            shape.strokeColor = UIColor(white: 0.10, alpha: 1).cgColor
+            shape.lineWidth = 2
+            layer.addSublayer(shape)
+            return shape
+        } : []
         padViews.forEach { $0.removeFromSuperview() }
         padViews = keys.map { key in
             let label = UILabel()
@@ -167,6 +184,10 @@ private final class PadSurface: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard !keys.isEmpty else { return }
+        if isTaiko {
+            layoutDrum()
+            return
+        }
         let width = bounds.width / CGFloat(keys.count)
         for (i, label) in padViews.enumerated() {
             let lane = CGRect(x: CGFloat(i) * width, y: 0, width: width, height: bounds.height)
@@ -175,9 +196,52 @@ private final class PadSurface: UIView {
         }
     }
 
+    private func layoutDrum() {
+        let drum = TaikoGeometry(bounds: bounds)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for lane in padViews.indices {
+            let left = TaikoGeometry.isLeft(lane)
+            let rim = TaikoGeometry.isRim(lane)
+            let start: CGFloat = left ? .pi : .pi * 1.5
+            let end = left ? .pi * 1.5 : .pi * 2
+            let outer = rim ? drum.radius : drum.innerRadius
+            let inner = rim ? drum.innerRadius : 0
+            let path = UIBezierPath(arcCenter: drum.center, radius: outer, startAngle: start, endAngle: end, clockwise: true)
+            if rim {
+                path.addLine(to: CGPoint(x: drum.center.x + inner * cos(end), y: drum.center.y + inner * sin(end)))
+                path.addArc(withCenter: drum.center, radius: inner, startAngle: end, endAngle: start, clockwise: false)
+            } else {
+                path.addLine(to: drum.center)
+            }
+            path.close()
+            drumLayers[lane].path = path.cgPath
+            let angle = (start + end) / 2
+            let labelRadius = rim ? (inner + outer) / 2 : outer * 0.57
+            let label = padViews[lane]
+            label.bounds = CGRect(x: 0, y: 0, width: 40, height: 34)
+            label.center = CGPoint(x: drum.center.x + labelRadius * cos(angle), y: drum.center.y + labelRadius * sin(angle))
+        }
+        CATransaction.commit()
+    }
+
     private func refresh(_ lane: Int) {
         guard padViews.indices.contains(lane) else { return }
         let pressed = counts[lane, default: 0] > 0
+        if isTaiko {
+            let rim = TaikoGeometry.isRim(lane)
+            let resting = rim ? UIColor(red: 0.09, green: 0.40, blue: 0.69, alpha: 1) :
+                UIColor(red: 0.73, green: 0.22, blue: 0.17, alpha: 1)
+            let highlight = rim ? UIColor(red: 0.39, green: 0.83, blue: 1, alpha: 1) :
+                UIColor(red: 1, green: 0.67, blue: 0.38, alpha: 1)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            drumLayers[lane].fillColor = (pressed ? highlight : resting).cgColor
+            CATransaction.commit()
+            padViews[lane].backgroundColor = .clear
+            padViews[lane].textColor = pressed ? .black : .white
+            return
+        }
         let isCenter = keys[lane] == "Space"
         padViews[lane].backgroundColor = pressed ?
             UIColor(red: 0.46, green: 0.88, blue: 0.76, alpha: 1) :
@@ -198,7 +262,13 @@ private final class PadSurface: UIView {
         for touch in touches where active[touch] == nil {
             let p = touch.location(in: self)
             guard bounds.contains(p) else { continue }
-            let lane = min(keys.count - 1, Int((p.x - bounds.minX) / bounds.width * CGFloat(keys.count)))
+            let lane: Int
+            if isTaiko {
+                guard let drumLane = TaikoGeometry(bounds: bounds).lane(at: p) else { continue }
+                lane = drumLane
+            } else {
+                lane = min(keys.count - 1, Int((p.x - bounds.minX) / bounds.width * CGFloat(keys.count)))
+            }
             active[touch] = lane
             let previous = counts[lane, default: 0]
             counts[lane] = previous + 1

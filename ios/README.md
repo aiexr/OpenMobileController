@@ -1,13 +1,14 @@
 # iOS controller
 
-OpenController sends button presses from an iPhone or iPad to the desktop companion. This build has two landscape layouts:
+OpenController sends button presses from an iPhone or iPad to the desktop companion. The app has three landscape layouts:
 
 | Layout | Keys |
 | --- | --- |
 | 4K | D F J K |
 | 7K | S D F Space J K L |
+| Taiko | Head: F (left), J (right). Rim: D (left), K (right). |
 
-Fingers stay assigned to the lane where they landed. Multiple lanes can be held together; sliding to a neighboring lane won't trigger it.
+Fingers stay assigned to the pad where they landed. Taiko uses a bottom-centered half drum: hit the red head or blue rim on either side. The area outside the drum does not send input. Multiple pads can be held together; sliding to another pad won’t trigger it.
 
 ## Build
 
@@ -28,3 +29,11 @@ xcodebuild -project OpenController.xcodeproj -scheme OpenController \
 3. Use the desktop companion's USB forwarding setup to reach that port and enter the six-digit code shown on the phone. The code changes when the app session restarts. Pads send no events until the status shows **USB companion connected**.
 
 This is not USB keyboard emulation: a desktop process must forward the connection and translate presses into OS input events. There is no LAN, Bluetooth, background play, or custom layout import in this build. USB forwarding and touch latency must still be verified on physical devices.
+
+To run the Taiko geometry checks on a Mac, from this directory:
+
+```sh
+out="$(mktemp -d)"
+swiftc Sources/TaikoGeometry.swift Tests/TaikoGeometryTests.swift -o "$out/taiko-tests"
+"$out/taiko-tests"
+```
