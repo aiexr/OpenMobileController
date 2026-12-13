@@ -6,6 +6,7 @@ final class ControllerViewController: UIViewController {
     private let status = UILabel()
     private let code = UILabel()
     private let picker = UISegmentedControl(items: ["4K", "7K", "Taiko"])
+    private let slideButton = UIButton(type: .system)
     private var wasConnected = false
 
     override func viewDidLoad() {
@@ -37,13 +38,19 @@ final class ControllerViewController: UIViewController {
         picker.addTarget(self, action: #selector(switchLayout), for: .valueChanged)
         picker.widthAnchor.constraint(greaterThanOrEqualToConstant: 94).isActive = true
 
+        slideButton.addTarget(self, action: #selector(toggleSliding), for: .touchUpInside)
+        slideButton.titleLabel?.font = .preferredFont(forTextStyle: .caption1)
+        slideButton.accessibilityLabel = "Slide across pads"
+        slideButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        slideButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+
         let identity = UIStackView(arrangedSubviews: [title, status])
         identity.axis = .vertical
         identity.spacing = 2
         let spacer = UIView()
-        let header = UIStackView(arrangedSubviews: [identity, spacer, code, picker])
+        let header = UIStackView(arrangedSubviews: [identity, spacer, code, picker, slideButton])
         header.axis = .horizontal
-        header.spacing = 13
+        header.spacing = 9
         header.alignment = .center
 
         let headerGlass = makeHeaderGlass()
@@ -120,7 +127,24 @@ final class ControllerViewController: UIViewController {
 
     @objc private func switchLayout() { applyLayout(index: picker.selectedSegmentIndex) }
 
+    private func slidePreferenceKey(_ index: Int) -> String {
+        "slideAcrossPads." + (index == 2 ? "taiko" : index == 1 ? "mania7k" : "mania4k")
+    }
+
+    private func setSliding(_ enabled: Bool) {
+        surface.sliding = enabled
+        slideButton.setTitle(enabled ? "Slide: On" : "Slide: Off", for: .normal)
+        slideButton.accessibilityValue = enabled ? "On" : "Off"
+    }
+
+    @objc private func toggleSliding() {
+        let enabled = !surface.sliding
+        UserDefaults.standard.set(enabled, forKey: slidePreferenceKey(picker.selectedSegmentIndex))
+        setSliding(enabled)
+    }
+
     private func applyLayout(index: Int) {
+        setSliding(UserDefaults.standard.bool(forKey: slidePreferenceKey(index)))
         if index == 2 {
             surface.setKeys(TaikoGeometry.keys, taiko: true)
             return
@@ -140,8 +164,13 @@ private final class PadSurface: UIView {
     private var padViews: [UILabel] = []
     private var isTaiko = false
     private var drumLayers: [CAShapeLayer] = []
-    private var active: [UITouch: Int] = [:]
-    private var counts: [Int: Int] = [:]
+    private var samples: [UITouch: CGPoint] = [:]
+    private var ownership = PadOwnership<UITouch>()
+    var sliding = false {
+        didSet { if oldValue != sliding { clear(emit: true) } }
+    }
+    private var geometry: PadGeometry { PadGeometry(bounds: bounds, keyCount: keys.count, taiko: isTaiko) }
+    private var previousLayoutBounds = CGRect.null
 
     override init(frame: CGRect = .zero) {
         super.init(frame: frame)
@@ -183,6 +212,10 @@ private final class PadSurface: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if previousLayoutBounds != bounds {
+            if !samples.isEmpty { clear(emit: true) }
+            previousLayoutBounds = bounds
+        }
         guard !keys.isEmpty else { return }
         if isTaiko {
             layoutDrum()
@@ -227,7 +260,7 @@ private final class PadSurface: UIView {
 
     private func refresh(_ lane: Int) {
         guard padViews.indices.contains(lane) else { return }
-        let pressed = counts[lane, default: 0] > 0
+        let pressed = ownership.isHeld(lane)
         if isTaiko {
             let rim = TaikoGeometry.isRim(lane)
             let resting = rim ? UIColor(red: 0.09, green: 0.40, blue: 0.69, alpha: 1) :
@@ -251,47 +284,63 @@ private final class PadSurface: UIView {
     }
 
     func clear(emit: Bool) {
-        active.removeAll(keepingCapacity: true)
-        counts.removeAll(keepingCapacity: true)
+        samples.removeAll(keepingCapacity: true)
+        ownership.clear()
         for lane in keys.indices { refresh(lane) }
         if emit { onReset?() }
     }
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard !keys.isEmpty, bounds.width > 0 else { return }
-        for touch in touches where active[touch] == nil {
-            let p = touch.location(in: self)
-            guard bounds.contains(p) else { continue }
-            let lane: Int
-            if isTaiko {
-                guard let drumLane = TaikoGeometry(bounds: bounds).lane(at: p) else { continue }
-                lane = drumLane
-            } else {
-                lane = min(keys.count - 1, Int((p.x - bounds.minX) / bounds.width * CGFloat(keys.count)))
-            }
-            active[touch] = lane
-            let previous = counts[lane, default: 0]
-            counts[lane] = previous + 1
-            if previous == 0 {
+    private func assign(_ touch: UITouch, to lane: Int?) {
+        let events = ownership.assign(touch, to: lane)
+        for event in events {
+            switch event {
+            case .down(let lane):
                 refresh(lane)
                 onDown?(keys[lane])
+            case .up(let lane):
+                refresh(lane)
+                onUp?(keys[lane])
             }
         }
     }
 
-    // A finger owns the lane it began on until released. Moving across lanes
-    // cannot release another finger's note or trigger a surprise press.
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches where samples[touch] == nil {
+            let point = touch.location(in: self)
+            let lane = geometry.lane(at: point)
+            guard lane != nil || sliding else { continue }
+            samples[touch] = point
+            assign(touch, to: lane)
+        }
+    }
+
+    private func sweep(_ touches: Set<UITouch>, event: UIEvent?) {
+        guard sliding else { return }
+        let ordered = touches.flatMap { touch in
+            (event?.coalescedTouches(for: touch) ?? []).map { (touch, $0) } + [(touch, touch)]
+        }.enumerated().sorted {
+            let left = $0.element.1.timestamp
+            let right = $1.element.1.timestamp
+            return left == right ? $0.offset < $1.offset : left < right
+        }
+        for (_, (touch, sample)) in ordered {
+            guard let previous = samples[touch] else { continue }
+            let point = sample.location(in: self)
+            for lane in padSlideTransitions(enabled: sliding, geometry: geometry, from: previous, to: point) {
+                assign(touch, to: lane)
+            }
+            if samples[touch] != nil { samples[touch] = point }
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        sweep(touches, event: event)
+    }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for touch in touches {
-            guard let lane = active.removeValue(forKey: touch) else { continue }
-            let remaining = max(0, counts[lane, default: 1] - 1)
-            counts[lane] = remaining
-            if remaining == 0 {
-                refresh(lane)
-                onUp?(keys[lane])
-            }
+        sweep(touches, event: event)
+        for touch in touches where samples.removeValue(forKey: touch) != nil {
+            assign(touch, to: nil)
         }
     }
 

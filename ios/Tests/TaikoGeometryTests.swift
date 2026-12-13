@@ -30,6 +30,36 @@ enum TaikoGeometryTests {
         }
         precondition(TaikoGeometry(bounds: .zero).lane(at: .zero) == nil)
         precondition(TaikoGeometry.keys == ["KeyD", "KeyF", "KeyJ", "KeyK"])
-        print("Taiko geometry tests passed.")
+        let artboard = CGRect(x: 0, y: 0, width: 700, height: 300)
+        for count in [4, 7] {
+            let lanes = PadGeometry(bounds: artboard, keyCount: count, taiko: false)
+            let start = CGPoint(x: 1, y: 150)
+            let end = CGPoint(x: 699, y: 150)
+            precondition(padSlideTransitions(enabled: false, geometry: lanes, from: start, to: end).isEmpty)
+            precondition(lanes.crossedLanes(from: start, to: end) == (0..<count).map(Optional.some))
+            precondition(lanes.crossedLanes(from: end, to: start) == (0..<count).reversed().map(Optional.some))
+        }
+
+        let taiko = PadGeometry(bounds: artboard, keyCount: 4, taiko: true)
+        let drum = TaikoGeometry(bounds: artboard)
+        let lineY = drum.center.y - drum.radius * 0.3
+        precondition(taiko.crossedLanes(from: CGPoint(x: 0, y: lineY), to: CGPoint(x: 700, y: lineY)) ==
+                     [nil, 0, 1, 2, 3, nil])
+        let tangentY = drum.center.y - drum.radius
+        precondition(taiko.crossedLanes(from: CGPoint(x: 0, y: tangentY), to: CGPoint(x: 700, y: tangentY)) == [nil])
+
+        var owners = PadOwnership<String>()
+        precondition(owners.assign("anchor", to: 1) == [.down(1)])
+        precondition(owners.assign("slide", to: 0) == [.down(0)])
+        precondition(owners.assign("slide", to: 1) == [.up(0)])
+        precondition(owners.assign("slide", to: 2) == [.down(2)])
+        precondition(owners.assign("slide", to: nil) == [.up(2)])
+        precondition(owners.isHeld(1))
+        precondition(owners.assign("anchor", to: nil) == [.up(1)])
+        precondition(owners.assign("anchor", to: 1) == [.down(1)])
+        owners.clear()
+        precondition(!owners.isHeld(1))
+        precondition(owners.assign("anchor", to: nil).isEmpty)
+        print("Pad geometry, sliding and ownership tests passed.")
     }
 }

@@ -8,7 +8,7 @@ OpenController sends button presses from an iPhone or iPad to the desktop compan
 | 7K | S D F Space J K L |
 | Taiko | Head: F (left), J (right). Rim: D (left), K (right). |
 
-Fingers stay assigned to the pad where they landed. Taiko uses a bottom-centered half drum: hit the red head or blue rim on either side. The area outside the drum does not send input. Multiple pads can be held together; sliding to another pad won’t trigger it.
+Fingers stay assigned to the pad where they landed. Taiko uses a bottom-centered half drum: hit the red head or blue rim on either side. The area outside the drum does not send input. Multiple pads can be held together. **Slide: Off** keeps each finger on its first pad until lift. Turn **Slide: On** to hit every pad the finger crosses in order. The app remembers the setting separately for each layout.
 
 ## Build
 
