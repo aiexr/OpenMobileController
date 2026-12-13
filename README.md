@@ -40,6 +40,8 @@ OpenController sends software input through a desktop companion; it does not act
 
 [LGPL-3.0](LICENSE)
 
+[Support OpenController on Ko-fi](https://ko-fi.com/aiexr).
+
 # AI use disclaimer
 
 Coding agents were used to develop this software.
