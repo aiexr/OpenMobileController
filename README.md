@@ -8,4 +8,4 @@ Planned layouts: IIDX, SDVX, osu!, maimai, ONGEKI, pop’n music, Taiko, and fig
 
 No builds yet. The first test is IIDX over USB on Windows: seven keys, scratch, and chords.
 
-[Design notes](docs/design.md)
+[Handbook](docs/index.md)

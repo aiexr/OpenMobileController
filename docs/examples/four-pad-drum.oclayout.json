@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "name": "Four-pad drum",
+  "orientation": "landscape",
+  "outputMode": "keyboard",
+  "controls": [
+    {"id":"rim-left","label":"Left rim","type":"button","bounds":{"x":0.04,"y":0.25,"width":0.20,"height":0.50},"binding":{"key":"KeyD"}},
+    {"id":"center-left","label":"Left center","type":"button","bounds":{"x":0.28,"y":0.25,"width":0.20,"height":0.50},"binding":{"key":"KeyF"}},
+    {"id":"center-right","label":"Right center","type":"button","bounds":{"x":0.52,"y":0.25,"width":0.20,"height":0.50},"binding":{"key":"KeyJ"}},
+    {"id":"rim-right","label":"Right rim","type":"button","bounds":{"x":0.76,"y":0.25,"width":0.20,"height":0.50},"binding":{"key":"KeyK"}}
+  ]
+}
