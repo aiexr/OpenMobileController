@@ -11,6 +11,7 @@ A layout describes what the player touches: buttons, pads, sliders, or a scratch
 | IIDX | Seven keys, scratch in both directions, and simultaneous holds and repeats. |
 | SDVX | Four BT, two FX, and two independent laser controls; bind to the inputs the host player accepts. |
 | osu! | A configurable pointer surface; compare absolute positioning with relative mouse movement, plus independent tap buttons. |
+| maimai | Eight outer buttons as a starter; a full layout adds simultaneous inner-ring touch zones and slides, which need a host input mode that accepts them. Prioritize an iPad-size canvas for the full layout. |
 | Fighting games | Directions and attack buttons that can be mapped as keyboard keys or a supported gamepad. |
 
 ## First milestone: real wired input
