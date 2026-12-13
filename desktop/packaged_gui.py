@@ -35,6 +35,8 @@ def check_packaged_window(root, ttk, host: str) -> None:
 
     if not button("Preview only").instate(("disabled",)) or button("Test Input").instate(("disabled",)):
         raise RuntimeError("Follow iPhone must offer Test Input only.")
+    if button("Try without a phone").instate(("disabled",)):
+        raise RuntimeError("The offline demo must be usable without connecting.")
     picker.set("Keyboard")
     picker.event_generate("<<ComboboxSelected>>")
     root.update()

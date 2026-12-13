@@ -34,13 +34,13 @@ selection before changing permissions. Accessibility will not fix pairing.
 | Mac native USB preview built from `85f71be` + older iPhone build | Select the matching mode manually. For the first test, use **Keyboard + 4K**. |
 | Desktop and iPhone builds that both include Follow iPhone | Select **Follow iPhone → Test Input**. Change layouts on the phone, then choose **Test Input** again to reuse the masked code. Follow iPhone never enables live output. |
 | Earlier Windows x64 EXE / Linux x64 GUI tarball | Start with explicit **Keyboard + 4K**, with a working local USB helper. These older downloads do not include Follow iPhone. [Host setup and other modes](../desktop/README.md#desktop-app). |
-| Source only, no phone | Run the local scripted check below. It uses a synthetic phone and does not measure USB behavior. |
+| New desktop companion, no phone | Click **Try without a phone**. It previews a sample Keyboard input, then a Trackpad reconnect, without opening USB or sending input to another app. |
 
 The matching native Windows/Linux builds and public iPhone distribution are
 not established by this preview. Native window startup and physical USB were
 not confirmed for the exact `85f71be` Mac ZIP.
 
-## Try the connection flow from source without a phone
+## Scripted check from source (no phone or desktop window)
 
 From the repository root on Mac or Linux, with Python 3.10 or newer (no Tk,
 dependencies, driver, or phone needed):
@@ -51,6 +51,6 @@ python3 desktop/build_portable.py --output "$out"
 python3 desktop/smoke_monitor.py "$out/open-controller-monitor.pyz"
 ```
 
-Expected: `Packaged monitor: mode discovery, first input, layout switch, reconnect, and Stop passed.`
+Expected: `Packaged monitor: offline demo and Stop; synthetic USB mode discovery, input, layout switch, reconnect, and Stop passed.`
 It exercises the actual portable monitor with a simulated Tablet and Trackpad,
 including switching layouts and reconnecting. It does not install or run the native app.

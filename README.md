@@ -15,7 +15,7 @@ A wired controller for iPhone and iPad, built for low-latency input.
 For a first test, choose **Keyboard** on the desktop and **4K** on the iPhone.
 Enter the phone's six-digit code, click **Test Input**, and hold and release
 **D**. Look for **D pressed**, then **D released**. This never sends input to
-other apps. [USB helper setup, build matching, and a no-phone check](docs/usb-quickstart.md).
+other apps. On a desktop build with the demo, **Try without a phone** shows a simulated mode switch and reconnect. [USB helper setup, build matching, and a no-phone check](docs/usb-quickstart.md).
 
 <p align="center">
   <img src="docs/media/desktop-macos.png" width="392" alt="OpenController Mac desktop preview in Keyboard mode, with a pairing field and Test Input and Enable Keyboard buttons">

@@ -178,7 +178,7 @@ class DesktopSession:
         word = {"M": "Move", "S": "Scroll", "A": "Position"}[op]
         return f"{word}: {x}, {y}"
 
-    def _run_auto_preview(self, conn: socket.socket, token: str) -> None:
+    def _run_auto_preview(self, conn: socket.socket | OfflinePreviewPhone, token: str) -> None:
         # One authenticated handshake and one continuous stream; no reconnect,
         # mode probes or access to any live output backend.
         reader = gamepad.Lines(conn)
@@ -325,6 +325,43 @@ class DesktopSession:
                     self._socket = None
 
 
+class OfflinePreviewPhone:
+    """In-memory wire response. Never owns a socket, helper or input device."""
+
+    def __init__(self, response: bytes):
+        self._response = response
+        self._pending = b""
+        self._started = False
+
+    def settimeout(self, _seconds: float) -> None:
+        pass
+
+    def sendall(self, request: bytes) -> None:
+        if self._started or request != b"OCA 000000\n":
+            raise ProtocolError("Invalid offline demo greeting.")
+        self._started = True
+        self._pending = self._response
+
+    def recv(self, maximum: int) -> bytes:
+        result, self._pending = self._pending[:maximum], self._pending[maximum:]
+        return result
+
+
+def offline_preview_samples() -> list[tuple[str, str]]:
+    """Exercise the real preview parser across a simulated mode change."""
+    samples = []
+    for response in (b"OK keyboard\nD KeyD\nU KeyD\nR\n", b"OK trackpad\nM 5 -3\n"):
+        preview = DesktopSession(live=False, manual=True, mode="auto")
+        # Call only the stream parser; run() is the real USB entry point.
+        preview._run_auto_preview(OfflinePreviewPhone(response), "000000")
+        mode = preview.detected_mode
+        event = preview.last_input_status()
+        if mode is None or event is None:
+            raise ProtocolError("The offline demo did not receive input.")
+        samples.append((PHONE_MODE_LABELS[mode], event))
+    return samples
+
+
 def main() -> int:
     try:
         import tkinter as tk
@@ -364,6 +401,7 @@ def main() -> int:
     session: DesktopSession | None = None
     future = None
     closing = False
+    demo: object | None = None
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="opencontroller-usb")
 
     def refresh_access() -> None:
@@ -380,7 +418,7 @@ def main() -> int:
             )
 
     def idle() -> None:
-        for widget in (test_button, play_button, entry, advanced):
+        for widget in (test_button, play_button, entry, advanced, demo_button):
             widget.state(["!disabled"])
         if permission_button:
             permission_button.state(["!disabled"])
@@ -391,7 +429,7 @@ def main() -> int:
 
     def start(live: bool) -> None:
         nonlocal session, future
-        if future is not None:
+        if demo is not None or future is not None:
             return
         token = code.get().strip()
         if not PAIR_TOKEN.fullmatch(token):
@@ -413,7 +451,7 @@ def main() -> int:
             status.set(str(exc))
             return
         mode_picker.state(["disabled"])
-        for widget in (test_button, play_button, entry, advanced, *midi_entries):
+        for widget in (test_button, play_button, entry, advanced, demo_button, *midi_entries):
             widget.state(["disabled"])
         if permission_button:
             permission_button.state(["disabled"])
@@ -422,13 +460,59 @@ def main() -> int:
         status.set("Starting CoreMIDI and connecting to iPhone…" if live and output_mode == "midi" else "Connecting to iPhone…")
         future = executor.submit(session.run, token)
 
+    def start_demo() -> None:
+        nonlocal demo
+        if demo is not None or future is not None or closing:
+            return
+        try:
+            (first_mode, first_input), (second_mode, second_input) = offline_preview_samples()
+        except (ValueError, ProtocolError):
+            status.set("Offline demo couldn't load. No USB connection was attempted.")
+            return
+        marker = demo = object()
+        for widget in (test_button, play_button, entry, advanced, demo_button, mode_picker, *midi_entries):
+            widget.state(["disabled"])
+        if permission_button:
+            permission_button.state(["disabled"])
+        stop_button.state(["!disabled"])
+        steps = [
+            (f"Offline demo: {first_mode} detected.", first_input),
+            ("Offline demo: layout changed; Test Input reconnects.", "No input yet"),
+            (f"Offline demo: {second_mode} detected after reconnect.", second_input),
+            ("Offline demo finished. No phone connected and no input sent.", second_input),
+        ]
+
+        def step(index: int) -> None:
+            nonlocal demo
+            if demo is not marker or closing:
+                return
+            message, sample = steps[index]
+            status.set(message)
+            last.set(sample)
+            if index + 1 < len(steps):
+                root.after(1400, lambda: step(index + 1))
+            else:
+                demo = None
+                idle()
+
+        step(0)
+
     def stop() -> None:
+        nonlocal demo
+        if demo is not None:
+            demo = None
+            status.set("Offline demo stopped. No input sent.")
+            last.set("No input yet")
+            idle()
+            return
         if session:
             session.stop()
             status.set("Stopping and releasing held inputs…")
             stop_button.state(["disabled"])
 
     def request_access() -> None:
+        if demo is not None:
+            return
         try:
             message = request_input_control()
         except OSError as exc:
@@ -517,6 +601,8 @@ def main() -> int:
     play_button.pack(side="left", padx=8)
     stop_button = ttk.Button(buttons, text="Stop", command=stop)
     stop_button.pack(side="left")
+    demo_button = ttk.Button(frame, text="Try without a phone", command=start_demo)
+    demo_button.grid(sticky="w", pady=(8, 0))
 
     ttk.Label(frame, textvariable=status, wraplength=400).grid(sticky="w", pady=(10, 2))
     ttk.Label(frame, textvariable=last).grid(sticky="w")

@@ -61,7 +61,7 @@ class Window(Widget):
 def fixture(modes, *, mode="Follow iPhone", live_enabled=False):
     play = Button("Preview only", disabled=not live_enabled)
     picker = ModePicker(modes, play, mode=mode)
-    return Window(Widget(picker), Widget(Button("Test Input"), play)), picker
+    return Window(Widget(picker), Widget(Button("Test Input"), Button("Try without a phone"), play)), picker
 
 
 class PackageAcceptanceTests(TestCase):

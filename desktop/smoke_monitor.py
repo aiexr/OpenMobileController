@@ -131,6 +131,28 @@ def test_archive(archive: Path):
         root.find("Use existing USB helper").options["variable"].set(True)
         masked.variable.set("024681")
         test = root.find("Test Input")
+        play = root.find("Preview only")
+        offline = root.find("Try without a phone")
+        stop = root.find("Stop")
+        offline.click()
+        assert root.has("Offline demo: Keyboard detected") and root.has("D released")
+        assert offline.disabled and test.disabled and play.disabled
+        # Even a queued keyboard event or stale callback must not start USB.
+        test.command()
+        play.command()
+        assert not tablet.started and len(available) == 2
+        root.until(lambda: root.has("Trackpad detected after reconnect"))
+        assert root.has("Move: 5, -3")
+        root.until(lambda: root.has("No phone connected and no input sent"))
+        assert not test.disabled and play.disabled and masked.variable.get() == "024681"
+        assert not tablet.started and len(available) == 2
+        offline.click()
+        stop.click()
+        assert root.has("Offline demo stopped") and not test.disabled
+        for _ in range(4):
+            if root.callbacks:
+                root.callbacks.popleft()()
+        assert root.has("Offline demo stopped")
         test.click()
         root.until(lambda: root.has("Tablet detected"))
         tablet.incoming.put(b"A 1337 42\n")
@@ -163,6 +185,7 @@ def test_archive(archive: Path):
         patch.dict(sys.modules, {"tkinter": fake_tk}),
         patch("platform.system", return_value="Linux"),
         patch("socket.create_connection", side_effect=connect),
+        patch("subprocess.Popen", side_effect=AssertionError("USB helper or input permission unexpectedly opened")),
         patch("shutil.which", return_value=None),
     ):
         try:
@@ -175,4 +198,4 @@ def test_archive(archive: Path):
 
 if __name__ == "__main__":
     test_archive(Path(sys.argv[1]).resolve())
-    print("Packaged monitor: mode discovery, first input, layout switch, reconnect, and Stop passed.")
+    print("Packaged monitor: offline demo and Stop; synthetic USB mode discovery, input, layout switch, reconnect, and Stop passed.")

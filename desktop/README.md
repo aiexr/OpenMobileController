@@ -29,6 +29,8 @@ python3 -m unittest discover -s desktop -v
 
 For a first test, choose **Keyboard** on the desktop and **4K** on the phone.
 Hold and release **D**; the preview should show **D pressed**, then **D released**.
+**Try without a phone** runs an offline demo of a Keyboard-to-Trackpad
+reconnect. No cable, USB helper, or input permission is needed.
 
 Open the **OpenController** desktop app. If you're running the source instead,
 use a Python installation with Tk:

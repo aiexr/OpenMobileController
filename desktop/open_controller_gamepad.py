@@ -12,6 +12,7 @@ import socket
 import sys
 from time import monotonic
 import warnings
+from typing import Protocol
 
 from open_controller import DEFAULT_PORT, LOOPBACK, PAIR_TIMEOUT, PAIR_TOKEN, ProtocolError
 
@@ -57,8 +58,13 @@ def parse_event(line: bytes) -> Event:
     raise ProtocolError("Invalid Gamepad frame.")
 
 
+class LineInput(Protocol):
+    def recv(self, maximum: int) -> bytes: ...
+    def settimeout(self, seconds: float) -> None: ...
+
+
 class Lines:
-    def __init__(self, connection: socket.socket):
+    def __init__(self, connection: LineInput):
         self.connection = connection
         self.pending = bytearray()
         self.last_chunk = 0.0
