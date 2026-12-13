@@ -26,13 +26,15 @@ xcodebuild -project OpenController.xcodeproj -scheme OpenController \
 
 ## Top bar
 
-Tap the left arrow or swipe the top bar left to hide it. Tap **Show controls** or swipe it right to bring the bar back. Tap the pairing code to copy it, including while disconnected.
+Tap the left arrow or swipe the top bar left to hide it. Tap **Show controls** or swipe it right to bring the bar back. Tap the USB status to open connection options, or tap the pairing code to copy it directly, even while disconnected.
 
 ## Connect
 
 1. Connect the unlocked device by USB and trust the computer if prompted.
-2. Open the app and leave it in the foreground. It listens on device loopback port `47823`.
-3. Use the desktop companion's USB forwarding setup to reach that port and enter the six-digit code shown on the phone. The code changes when the app session restarts. Pads send no events until the status shows **USB companion connected**.
+2. Keep the app in the foreground. If the status is **Paused** or **USB Error**, open the connection menu and choose **Connect** or **Retry** to listen on device loopback port `47823`.
+3. While **Waiting**, choose **Connect Desktop…** for setup instructions for the current layout. Follow the [desktop USB setup](../desktop/README.md), select the matching desktop mode, and enter the six-digit code shown on the phone. [Gamepad](../docs/gamepad.md) uses a separate desktop command; live gamepad output is Linux only. The code changes when the app session restarts. Input is sent only once the status shows **Connected**.
+
+Choose **Disconnect** to release held input and stop listening. The listener stays paused when you leave and return to the app; choose **Connect** to listen again. Changing layouts does not pause listening, but switching desktop modes requires pairing the desktop again.
 
 This is not USB keyboard emulation: a desktop process must forward the connection and translate presses into OS input events. There is no LAN, Bluetooth, background play, or custom layout import in this build. USB forwarding and touch latency must still be verified on physical devices.
 
@@ -52,7 +54,11 @@ For SDVX, select **Laser mode** from the layout menu. **Swipe** sends relative p
 
 ## Trackpad and Tablet
 
-In Trackpad mode, tap with one finger for a left click or two for a right click. Move with one finger and scroll with two. Hold the left-click button with one finger and move on the pad with another to drag. In Tablet mode, open **Tablet Area** to save the width, height, and position of the active area. That area maps to the full host primary display. Touch inside it to press and drag, then lift to release. No pressure data is sent. Native gestures such as pinch-to-zoom and Spaces swipes are not sent.
+In Trackpad mode, tap with one finger for a left click or two for a right click. Move with one finger and scroll with two. Hold the left-click button with one finger and move on the pad with another to drag.
++
++In Tablet mode, open **Tablet Area** to adjust the width, height, and position of the active area. The preview outlines the touch canvas and shows the active area in teal as you adjust the sliders. Position percentages refer to the space left over in each direction: 50% centers the area, and full width or height disables the corresponding position slider. Changes save immediately; **Reset** restores the full canvas and **Done** closes the editor.
++
++The active area maps to the full host primary display. Touch inside it to press and drag, then lift to release. No pressure data is sent. Native gestures such as pinch-to-zoom and Spaces swipes are not sent.
 
 Pair the desktop with the matching pointer mode (`--pointer trackpad|tablet` previews events, and `--emit-pointer trackpad|tablet` enables macOS cursor output). These sessions use OC2; keyboard layouts keep using OC1. Switching between keyboard and pointer modes or between Trackpad and Tablet releases input and closes the current session, so reconnect the desktop with the matching mode. Physical USB and desktop pointer behavior are not covered by the geometry tests.
 
