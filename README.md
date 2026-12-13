@@ -1,13 +1,15 @@
 # OpenController
 
-Use an iPhone as a wired controller for a PC or Mac. Make a layout, map it to keyboard, mouse, or gamepad inputs, and share it for other people to remix.
+Use your phone as a wired controller for your computer. Rhythm-game layouts
+were the first thing we built. The goal is one app for custom game controls,
+fighting-game layouts, shortcut pads, and pointer input.
 
-Planned layouts: IIDX, SDVX, osu!, osu!mania, maimai, ONGEKI, pop’n music, Taiko, and fight sticks.
+The iPhone beta sends keyboard input over USB. The desktop app pairs with the
+phone and sends keys to the app you're using. A phone-to-Mac test worked;
+individual games and the Windows and Linux paths still need hands-on testing.
 
-## Status
-
-The first prototype has 4K and 7K pads and a desktop input tester. USB on a physical phone and input in a game still need testing.
-
-[Handbook](docs/index.md) · [iPhone build](ios/README.md) · [Desktop setup](desktop/README.md)
+- [Mac desktop preview](https://github.com/aiexr/OpenController/releases)
+- [Desktop setup](desktop/README.md) · [iPhone setup](ios/README.md)
+- [Handbook](docs/index.md) · [Planned input modes](docs/output-modes.md)
 
 [License: LGPL-3.0](LICENSE) · [GPL-3.0 text](COPYING.GPL)

@@ -5,7 +5,9 @@ final class ControllerViewController: UIViewController {
     private let surface = PadSurface()
     private let status = UILabel()
     private let code = UILabel()
-    private let picker = UISegmentedControl(items: ["4K", "7K", "Taiko"])
+    private let picker = UIButton(type: .system)
+    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX"]
+    private var selectedLayout = 0
     private let slideButton = UIButton(type: .system)
     private var wasConnected = false
 
@@ -33,10 +35,10 @@ final class ControllerViewController: UIViewController {
         code.accessibilityLabel = "Pairing code " + transport.code.map(String.init).joined(separator: " ")
         code.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        picker.selectedSegmentIndex = 0
         picker.accessibilityLabel = "Layout"
-        picker.addTarget(self, action: #selector(switchLayout), for: .valueChanged)
-        picker.widthAnchor.constraint(greaterThanOrEqualToConstant: 94).isActive = true
+        picker.showsMenuAsPrimaryAction = true
+        picker.setContentCompressionResistancePriority(.required, for: .horizontal)
+        picker.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
 
         slideButton.addTarget(self, action: #selector(toggleSliding), for: .touchUpInside)
         slideButton.titleLabel?.font = .preferredFont(forTextStyle: .caption1)
@@ -125,10 +127,52 @@ final class ControllerViewController: UIViewController {
         surface.clear(emit: false)
     }
 
-    @objc private func switchLayout() { applyLayout(index: picker.selectedSegmentIndex) }
+    private func updateLayoutMenu() {
+        picker.setTitle(layouts[selectedLayout] + " ▾", for: .normal)
+        picker.accessibilityValue = layouts[selectedLayout]
+        var actions = layouts.enumerated().map { index, name in
+            UIAction(title: name, state: index == selectedLayout ? .on : .off) { [weak self] _ in
+                self?.applyLayout(index: index)
+            }
+        }
+        if selectedLayout == 3 {
+            let right = UserDefaults.standard.bool(forKey: "iidxScratchRight")
+            actions += [UIAction(title: right ? "Turntable: Move Left" : "Turntable: Move Right") { [weak self] _ in
+                UserDefaults.standard.set(!right, forKey: "iidxScratchRight")
+                self?.applyLayout(index: 3)
+            }]
+        }
+        if selectedLayout == 4 {
+            let lever = UserDefaults.standard.bool(forKey: "sdvxLaserLever")
+            let modes = ["Swipe", "Lever"].enumerated().map { index, name in
+                UIAction(title: name, state: (index == 1) == lever ? .on : .off) { [weak self] _ in
+                    UserDefaults.standard.set(index == 1, forKey: "sdvxLaserLever")
+                    self?.applyLayout(index: 4)
+                }
+            }
+            let current = laserSensitivity
+            let speeds = [("Low", 0.65), ("Normal", 1.0), ("High", 1.55)].map { name, value in
+                UIAction(title: name, state: current == CGFloat(value) ? .on : .off) { [weak self] _ in
+                    UserDefaults.standard.set(value, forKey: "sdvxLaserSensitivity")
+                    self?.applyLayout(index: 4)
+                }
+            }
+            picker.menu = UIMenu(children: actions + [
+                UIMenu(title: "Laser mode", children: modes),
+                UIMenu(title: "Laser sensitivity", children: speeds)
+            ])
+        } else {
+            picker.menu = UIMenu(children: actions)
+        }
+    }
+
+    private var laserSensitivity: CGFloat {
+        let value = UserDefaults.standard.double(forKey: "sdvxLaserSensitivity")
+        return value > 0 ? CGFloat(value) : 1
+    }
 
     private func slidePreferenceKey(_ index: Int) -> String {
-        "slideAcrossPads." + (index == 2 ? "taiko" : index == 1 ? "mania7k" : "mania4k")
+        "slideAcrossPads." + ["mania4k", "mania7k", "taiko", "iidx", "sdvx"][index]
     }
 
     private func setSliding(_ enabled: Bool) {
@@ -139,14 +183,25 @@ final class ControllerViewController: UIViewController {
 
     @objc private func toggleSliding() {
         let enabled = !surface.sliding
-        UserDefaults.standard.set(enabled, forKey: slidePreferenceKey(picker.selectedSegmentIndex))
+        UserDefaults.standard.set(enabled, forKey: slidePreferenceKey(selectedLayout))
         setSliding(enabled)
     }
 
     private func applyLayout(index: Int) {
+        selectedLayout = index
+        updateLayoutMenu()
         setSliding(UserDefaults.standard.bool(forKey: slidePreferenceKey(index)))
         if index == 2 {
             surface.setKeys(TaikoGeometry.keys, taiko: true)
+            return
+        }
+        if index == 3 || index == 4 {
+            let preset: ArcadeGeometry.Preset = index == 3 ? .iidx : .sdvx
+            let right = UserDefaults.standard.bool(forKey: "iidxScratchRight")
+            let arcade = ArcadeGeometry(bounds: .zero, preset: preset, scratchRight: right)
+            surface.setKeys(arcade.keys, preset: preset, scratchRight: right,
+                            laserLever: UserDefaults.standard.bool(forKey: "sdvxLaserLever"),
+                            laserSensitivity: laserSensitivity)
             return
         }
         let keys = index == 1 ? ["KeyS", "KeyD", "KeyF", "Space", "KeyJ", "KeyK", "KeyL"] :
@@ -164,12 +219,48 @@ private final class PadSurface: UIView {
     private var padViews: [UILabel] = []
     private var isTaiko = false
     private var drumLayers: [CAShapeLayer] = []
+    private var arcadePreset: ArcadeGeometry.Preset?
+    private var scratchRight = false
+    private var dialViews: [UILabel] = []
+    private var knobFaces: [UIView] = []
+    private var laserLever = false
+    private var laserSensitivity: CGFloat = 1
+    private var leverTimer: DispatchSourceTimer?
+    private struct DialTouch {
+        let index: Int
+        let startX: CGFloat
+        var lastX: CGFloat
+        var rotary = RotarySteps()
+        var swipe = LaserSwipeSteps()
+        var deflection: CGFloat = 0
+        var visualAngle: CGFloat = 0
+        var nextPulse = TimeInterval.zero
+
+        init(index: Int, x: CGFloat) {
+            self.index = index
+            startX = x
+            lastX = x
+        }
+    }
+    private var dialTouches: [UITouch: DialTouch] = [:]
+    private struct PulseQueue {
+        var pending: [String] = []
+        var held: String?
+        var running = false
+    }
+    private var pulseQueues: [Int: PulseQueue] = [:]
+    private var pulseGeneration = 0
     private var samples: [UITouch: CGPoint] = [:]
     private var ownership = PadOwnership<UITouch>()
     var sliding = false {
         didSet { if oldValue != sliding { clear(emit: true) } }
     }
-    private var geometry: PadGeometry { PadGeometry(bounds: bounds, keyCount: keys.count, taiko: isTaiko) }
+    private var arcade: ArcadeGeometry? {
+        arcadePreset.map { ArcadeGeometry(bounds: bounds, preset: $0, scratchRight: scratchRight) }
+    }
+    private var geometry: PadGeometry {
+        PadGeometry(bounds: bounds, keyCount: keys.count, taiko: isTaiko, arcade: arcade)
+    }
     private var previousLayoutBounds = CGRect.null
 
     override init(frame: CGRect = .zero) {
@@ -181,10 +272,46 @@ private final class PadSurface: UIView {
 
     required init?(coder: NSCoder) { fatalError("Storyboard initialization is not supported") }
 
-    func setKeys(_ keys: [String], taiko: Bool = false) {
+    func setKeys(_ keys: [String], taiko: Bool = false, preset: ArcadeGeometry.Preset? = nil, scratchRight: Bool = false,
+                 laserLever: Bool = false, laserSensitivity: CGFloat = 1) {
         clear(emit: true)
         self.keys = keys
         isTaiko = taiko
+        arcadePreset = preset
+        self.scratchRight = scratchRight
+        self.laserLever = laserLever
+        self.laserSensitivity = laserSensitivity
+        knobFaces.removeAll()
+        dialViews.forEach { $0.removeFromSuperview() }
+        dialViews = (arcade?.dials ?? []).map { dial in
+            let label = UILabel()
+            let marker = preset == .sdvx && laserLever ? " ⇆" : ""
+            let name = dial.label + marker
+            label.text = "\n\n" + name + "\n" + String(dial.counterclockwise.suffix(1)) + "  /  " + String(dial.clockwise.suffix(1))
+            label.numberOfLines = 4
+            label.textAlignment = .center
+            label.font = .monospacedSystemFont(ofSize: 14, weight: .semibold)
+            label.adjustsFontSizeToFitWidth = true
+            label.textColor = .white
+            label.backgroundColor = dial.label == "VOL-R" ? UIColor.systemPink.withAlphaComponent(0.36) :
+                UIColor.systemBlue.withAlphaComponent(0.36)
+            label.layer.borderWidth = 2
+            label.layer.borderColor = label.backgroundColor?.withAlphaComponent(0.95).cgColor
+            label.clipsToBounds = true
+            let knob = UIView()
+            knob.backgroundColor = dial.label == "VOL-R" ? UIColor.systemPink.withAlphaComponent(0.83) :
+                UIColor.systemBlue.withAlphaComponent(0.83)
+            knob.layer.borderWidth = 2
+            knob.layer.borderColor = UIColor.white.withAlphaComponent(0.76).cgColor
+            let tick = UIView()
+            tick.backgroundColor = .white
+            tick.layer.cornerRadius = 1
+            knob.addSubview(tick)
+            label.addSubview(knob)
+            knobFaces.append(knob)
+            addSubview(label)
+            return label
+        }
         drumLayers.forEach { $0.removeFromSuperlayer() }
         drumLayers = taiko ? keys.map { _ in
             let shape = CAShapeLayer()
@@ -200,11 +327,16 @@ private final class PadSurface: UIView {
             label.textAlignment = .center
             label.font = .monospacedSystemFont(ofSize: 24, weight: .semibold)
             label.textColor = .white
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.45
             label.layer.cornerRadius = 10
             label.layer.masksToBounds = true
             label.isUserInteractionEnabled = false
             addSubview(label)
             return label
+        }
+        for lane in arcade?.hitOrder.reversed() ?? Array(keys.indices).reversed() {
+            bringSubviewToFront(padViews[lane])
         }
         for lane in keys.indices { refresh(lane) }
         setNeedsLayout()
@@ -213,12 +345,28 @@ private final class PadSurface: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         if previousLayoutBounds != bounds {
-            if !samples.isEmpty { clear(emit: true) }
+            if !samples.isEmpty || !dialTouches.isEmpty || !pulseQueues.isEmpty { clear(emit: true) }
             previousLayoutBounds = bounds
         }
         guard !keys.isEmpty else { return }
         if isTaiko {
             layoutDrum()
+            return
+        }
+        if let arcade {
+            for (label, frame) in zip(padViews, arcade.pads) { label.frame = frame }
+            for (label, dial) in zip(dialViews, arcade.dials) {
+                label.frame = dial.frame
+                label.layer.cornerRadius = dial.frame.width / 2
+            }
+            for (index, knob) in knobFaces.enumerated() {
+                let size = dialViews[index].bounds.size
+                let diameter = min(48, size.width * 0.44)
+                knob.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+                knob.center = CGPoint(x: size.width / 2, y: size.height * 0.30)
+                knob.layer.cornerRadius = diameter / 2
+                knob.subviews.first?.frame = CGRect(x: diameter / 2 - 1.5, y: 4, width: 3, height: diameter * 0.26)
+            }
             return
         }
         let width = bounds.width / CGFloat(keys.count)
@@ -275,6 +423,15 @@ private final class PadSurface: UIView {
             padViews[lane].textColor = pressed ? .black : .white
             return
         }
+        if let arcadePreset {
+            let dark = arcadePreset == .iidx && !lane.isMultiple(of: 2)
+            let fx = arcadePreset == .sdvx && lane >= 4
+            padViews[lane].backgroundColor = pressed ? UIColor.systemTeal :
+                dark ? UIColor(red: 0.18, green: 0.22, blue: 0.29, alpha: 1) :
+                fx ? UIColor.systemOrange : UIColor(white: 0.92, alpha: 1)
+            padViews[lane].textColor = dark && !pressed ? .white : .black
+            return
+        }
         let isCenter = keys[lane] == "Space"
         padViews[lane].backgroundColor = pressed ?
             UIColor(red: 0.46, green: 0.88, blue: 0.76, alpha: 1) :
@@ -286,6 +443,12 @@ private final class PadSurface: UIView {
     func clear(emit: Bool) {
         samples.removeAll(keepingCapacity: true)
         ownership.clear()
+        dialTouches.removeAll(keepingCapacity: true)
+        stopLeverTimer()
+        for marker in knobFaces { marker.transform = .identity }
+        pulseQueues.removeAll(keepingCapacity: true)
+        pulseGeneration &+= 1
+        for dial in dialViews { dial.alpha = 1 }
         for lane in keys.indices { refresh(lane) }
         if emit { onReset?() }
     }
@@ -307,6 +470,15 @@ private final class PadSurface: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches where samples[touch] == nil {
             let point = touch.location(in: self)
+            if let arcade, let index = arcade.dials.firstIndex(where: { $0.contains(point) }) {
+                guard !dialTouches.values.contains(where: { $0.index == index }) else { continue }
+                var input = DialTouch(index: index, x: point.x)
+                _ = input.rotary.update(angle: arcade.dials[index].angle(at: point))
+                dialTouches[touch] = input
+                dialViews[index].alpha = 0.75
+                if arcadePreset == .sdvx && laserLever { startLeverTimer() }
+                continue
+            }
             let lane = geometry.lane(at: point)
             guard lane != nil || sliding else { continue }
             samples[touch] = point
@@ -315,7 +487,7 @@ private final class PadSurface: UIView {
     }
 
     private func sweep(_ touches: Set<UITouch>, event: UIEvent?) {
-        guard sliding else { return }
+        guard sliding || !dialTouches.isEmpty else { return }
         let ordered = touches.flatMap { touch in
             (event?.coalescedTouches(for: touch) ?? []).map { (touch, $0) } + [(touch, touch)]
         }.enumerated().sorted {
@@ -324,8 +496,41 @@ private final class PadSurface: UIView {
             return left == right ? $0.offset < $1.offset : left < right
         }
         for (_, (touch, sample)) in ordered {
-            guard let previous = samples[touch] else { continue }
             let point = sample.location(in: self)
+            if var input = dialTouches[touch], let dial = arcade?.dials[input.index] {
+                let steps: Int
+                if arcadePreset == .sdvx {
+                    if laserLever {
+                        let previous = input.deflection
+                        input.deflection = LaserLever.deflection(deltaX: point.x - input.startX,
+                                                                 width: dial.frame.width, sensitivity: laserSensitivity)
+                        if LaserLever.interval(deflection: previous) == nil || (previous < 0) != (input.deflection < 0) {
+                            input.nextPulse = 0
+                        }
+                        knobFaces[input.index].transform = CGAffineTransform(
+                            translationX: input.deflection * dial.frame.width * 0.27, y: 0
+                        )
+                        steps = 0
+                    } else {
+                        steps = input.swipe.update(deltaX: point.x - input.lastX,
+                                                   width: dial.frame.width, sensitivity: laserSensitivity)
+                    }
+                } else {
+                    steps = input.rotary.update(angle: dial.angle(at: point))
+                }
+                input.lastX = point.x
+                if steps != 0 {
+                    input.visualAngle += CGFloat(steps) * RotarySteps.step
+                    knobFaces[input.index].transform = CGAffineTransform(rotationAngle: input.visualAngle)
+                }
+                dialTouches[touch] = input
+                if steps != 0 {
+                    enqueuePulses(steps > 0 ? dial.clockwise : dial.counterclockwise,
+                                  count: abs(steps), dial: input.index)
+                }
+                continue
+            }
+            guard let previous = samples[touch] else { continue }
             for lane in padSlideTransitions(enabled: sliding, geometry: geometry, from: previous, to: point) {
                 assign(touch, to: lane)
             }
@@ -339,8 +544,77 @@ private final class PadSurface: UIView {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         sweep(touches, event: event)
-        for touch in touches where samples.removeValue(forKey: touch) != nil {
-            assign(touch, to: nil)
+        for touch in touches {
+            if samples.removeValue(forKey: touch) != nil { assign(touch, to: nil) }
+            if let input = dialTouches.removeValue(forKey: touch) {
+                dialViews[input.index].alpha = 1
+                if arcadePreset == .sdvx && laserLever {
+                    pulseQueues[input.index]?.pending.removeAll(keepingCapacity: true)
+                    UIView.animate(withDuration: 0.19, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                        self.knobFaces[input.index].transform = .identity
+                    }
+                }
+            }
+        }
+        if dialTouches.isEmpty { stopLeverTimer() }
+    }
+
+    private func startLeverTimer() {
+        guard leverTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(12), leeway: .milliseconds(2))
+        timer.setEventHandler { [weak self] in self?.tickLevers() }
+        leverTimer = timer
+        timer.resume()
+    }
+
+    private func stopLeverTimer() {
+        leverTimer?.cancel()
+        leverTimer = nil
+    }
+
+    private func tickLevers() {
+        guard let arcade else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        for (touch, var input) in Array(dialTouches) {
+            guard let interval = LaserLever.interval(deflection: input.deflection),
+                  now >= input.nextPulse else { continue }
+            let dial = arcade.dials[input.index]
+            input.nextPulse = now + interval
+            dialTouches[touch] = input
+            enqueuePulses(input.deflection < 0 ? dial.counterclockwise : dial.clockwise, count: 1, dial: input.index)
+        }
+    }
+
+    private func enqueuePulses(_ key: String, count: Int, dial: Int) {
+        var queue = pulseQueues[dial, default: PulseQueue()]
+        let room = max(0, 6 - queue.pending.count)
+        queue.pending.append(contentsOf: repeatElement(key, count: min(count, room)))
+        let start = !queue.running
+        queue.running = true
+        pulseQueues[dial] = queue
+        if start { playNextPulse(dial: dial, generation: pulseGeneration) }
+    }
+
+    private func playNextPulse(dial: Int, generation: Int) {
+        guard generation == pulseGeneration, var queue = pulseQueues[dial] else { return }
+        guard !queue.pending.isEmpty else {
+            pulseQueues.removeValue(forKey: dial)
+            return
+        }
+        let key = queue.pending.removeFirst()
+        queue.held = key
+        pulseQueues[dial] = queue
+        onDown?(key)
+        // A short visible hold instead of a same-tick down/up. Each rotary
+        // schedules its own pulse train without blocking other inputs.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.018) { [weak self] in
+            guard let self, generation == self.pulseGeneration, self.pulseQueues[dial]?.held == key else { return }
+            self.pulseQueues[dial]?.held = nil
+            self.onUp?(key)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.007) { [weak self] in
+                self?.playNextPulse(dial: dial, generation: generation)
+            }
         }
     }
 

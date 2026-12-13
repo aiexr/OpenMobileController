@@ -1,12 +1,14 @@
 # iOS controller
 
-OpenController sends button presses from an iPhone or iPad to the desktop companion. The app has three landscape layouts:
+OpenController sends button presses from an iPhone or iPad to the desktop companion. The app has five landscape layouts:
 
 | Layout | Keys |
 | --- | --- |
 | 4K | D F J K |
 | 7K | S D F Space J K L |
 | Taiko | Head: F (left), J (right). Rim: D (left), K (right). |
+| IIDX | Seven staggered keys: S D F Space J K L. Scratch: Q/E. |
+| SDVX | BT: D F J K. FX: C/M. Left laser: Q/E. Right laser: U/O. |
 
 Fingers stay assigned to the pad where they landed. Taiko uses a bottom-centered half drum: hit the red head or blue rim on either side. The area outside the drum does not send input. Multiple pads can be held together. **Slide: Off** keeps each finger on its first pad until lift. Turn **Slide: On** to hit every pad the finger crosses in order. The app remembers the setting separately for each layout.
 
@@ -37,3 +39,9 @@ out="$(mktemp -d)"
 swiftc Sources/TaikoGeometry.swift Tests/TaikoGeometryTests.swift -o "$out/taiko-tests"
 "$out/taiko-tests"
 ```
+
+## Arcade controls
+
+For IIDX, turn a finger around the scratch pad. To swap its side without changing the key map, open the layout menu while in IIDX and choose **Turntable: Move Right** or **Turntable: Move Left**.
+
+For SDVX, select **Laser mode** from the layout menu. **Swipe** sends relative pulses as you drag horizontally. **Lever** sends repeated pulses while held off center and returns to center on release. **Laser sensitivity** is also saved. The left and right controls work independently of each other and the note pads. There is no Absolute or Assist mode: this build sends key presses, not analog or absolute axes. Bind the keys from the table in the destination game. Compatibility and timing vary by game and host; rotary timing has not been measured on hardware.

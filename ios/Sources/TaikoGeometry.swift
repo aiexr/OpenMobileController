@@ -36,9 +36,11 @@ struct PadGeometry {
     let bounds: CGRect
     let keyCount: Int
     let taiko: Bool
+    var arcade: ArcadeGeometry? = nil
 
     func lane(at point: CGPoint) -> Int? {
         guard keyCount > 0, bounds.width > 0, bounds.height > 0, bounds.contains(point) else { return nil }
+        if let arcade { return arcade.hitOrder.first { arcade.pads[$0].contains(point) } }
         if taiko { return TaikoGeometry(bounds: bounds).lane(at: point) }
         return min(keyCount - 1, Int((point.x - bounds.minX) / bounds.width * CGFloat(keyCount)))
     }
@@ -55,7 +57,14 @@ struct PadGeometry {
         // Horizontal edges are common to both playable canvases.
         line(bounds.minY - start.y, dy)
         line(bounds.maxY - start.y, dy)
-        if taiko {
+        if let arcade {
+            for pad in arcade.pads {
+                line(pad.minX - start.x, dx)
+                line(pad.maxX - start.x, dx)
+                line(pad.minY - start.y, dy)
+                line(pad.maxY - start.y, dy)
+            }
+        } else if taiko {
             let drum = TaikoGeometry(bounds: bounds)
             line(drum.center.x - start.x, dx)
             line(drum.center.y - start.y, dy)
@@ -130,4 +139,130 @@ func padSlideTransitions(
     enabled: Bool, geometry: PadGeometry, from start: CGPoint, to end: CGPoint
 ) -> [Int?] {
     enabled ? geometry.crossedLanes(from: start, to: end) : []
+}
+
+struct ArcadeGeometry {
+    enum Preset { case iidx, sdvx }
+    struct Dial {
+        let frame: CGRect
+        let counterclockwise: String
+        let clockwise: String
+        let label: String
+        var center: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
+
+        func contains(_ point: CGPoint) -> Bool {
+            let radius = frame.width / 2
+            return radius > 0 && hypot(point.x - center.x, point.y - center.y) <= radius
+        }
+
+        func angle(at point: CGPoint) -> CGFloat? {
+            let x = point.x - center.x, y = point.y - center.y
+            guard hypot(x, y) >= frame.width * 0.10 else { return nil }
+            return atan2(y, x)
+        }
+    }
+
+    let keys: [String]
+    let pads: [CGRect]
+    let dials: [Dial]
+
+    init(bounds: CGRect, preset: Preset, scratchRight: Bool) {
+        let x = bounds.minX, y = bounds.minY, width = max(0, bounds.width), height = max(0, bounds.height)
+        switch preset {
+        case .iidx:
+            keys = ["KeyS", "KeyD", "KeyF", "Space", "KeyJ", "KeyK", "KeyL"]
+            let side = min(height * 0.90, width * 0.32)
+            let gap = min(width * 0.03, 16)
+            let deck = max(0, width - side - gap)
+            let left = x + (scratchRight ? 0 : side + gap)
+            let unit = deck / 4
+            let lowerY = y + height * 0.27
+            let darkHeight = height * 0.40
+            pads = (0..<7).map { lane in
+                if lane.isMultiple(of: 2) {
+                    return CGRect(x: left + CGFloat(lane / 2) * unit + 2, y: lowerY,
+                                  width: max(0, unit - 4), height: height * 0.72)
+                }
+                let narrow = unit * 0.52
+                return CGRect(x: left + CGFloat((lane + 1) / 2) * unit - narrow / 2, y: y,
+                              width: narrow, height: darkHeight)
+            }
+            dials = [Dial(frame: CGRect(x: scratchRight ? bounds.maxX - side : x, y: y + (height - side) / 2,
+                                       width: side, height: side),
+                          counterclockwise: "KeyQ", clockwise: "KeyE", label: "Scratch")]
+        case .sdvx:
+            keys = ["KeyD", "KeyF", "KeyJ", "KeyK", "KeyC", "KeyM"]
+            let side = min(height * 0.43, width * 0.24)
+            let deck = min(width * 0.90, height * 3)
+            let left = x + (width - deck) / 2
+            pads = (0..<4).map { lane in
+                CGRect(x: left + CGFloat(lane) * deck / 4 + 2, y: y + height * 0.46,
+                       width: max(0, deck / 4 - 4), height: height * 0.30)
+            } + (0..<2).map { lane in
+                CGRect(x: left + CGFloat(lane) * deck / 2 + 2, y: y + height * 0.79,
+                       width: max(0, deck / 2 - 4), height: height * 0.20)
+            }
+            dials = [
+                Dial(frame: CGRect(x: left, y: y, width: side, height: side),
+                     counterclockwise: "KeyQ", clockwise: "KeyE", label: "VOL-L"),
+                Dial(frame: CGRect(x: left + deck - side, y: y, width: side, height: side),
+                     counterclockwise: "KeyU", clockwise: "KeyO", label: "VOL-R")
+            ]
+        }
+    }
+
+    var hitOrder: [Int] {
+        // IIDX dark keys sit in front of the white key deck.
+        keys.count == 7 ? [1, 3, 5, 0, 2, 4, 6] : Array(keys.indices)
+    }
+}
+
+struct RotarySteps {
+    private var lastAngle: CGFloat?
+    private var remainder: CGFloat = 0
+    static let step = CGFloat.pi / 12
+    static let maxStepsPerSample = 4
+
+    mutating func update(angle: CGFloat?) -> Int {
+        guard let angle else {
+            lastAngle = nil
+            remainder = 0
+            return 0
+        }
+        defer { lastAngle = angle }
+        guard let previous = lastAngle else { return 0 }
+        // Normalize at ±π so crossing the atan2 seam is ordinary motion.
+        let raw = angle - previous
+        let delta = atan2(sin(raw), cos(raw))
+        let limit = Self.step * CGFloat(Self.maxStepsPerSample)
+        remainder += min(limit, max(-limit, delta))
+        let steps = max(-Self.maxStepsPerSample, min(Self.maxStepsPerSample, Int((remainder / Self.step).rounded(.towardZero))))
+        remainder -= CGFloat(steps) * Self.step
+        return steps
+    }
+}
+
+struct LaserSwipeSteps {
+    private var remainder: CGFloat = 0
+
+    mutating func update(deltaX: CGFloat, width: CGFloat, sensitivity: CGFloat) -> Int {
+        let step = max(1, width / (12 * max(0.25, sensitivity)))
+        let limit = step * 4
+        remainder += min(limit, max(-limit, deltaX))
+        let steps = max(-4, min(4, Int((remainder / step).rounded(.towardZero))))
+        remainder -= CGFloat(steps) * step
+        return steps
+    }
+}
+
+enum LaserLever {
+    static func deflection(deltaX: CGFloat, width: CGFloat, sensitivity: CGFloat) -> CGFloat {
+        min(1, max(-1, deltaX / max(1, width * 0.38) * sensitivity))
+    }
+
+    static func interval(deflection: CGFloat) -> TimeInterval? {
+        let strength = abs(deflection)
+        guard strength > 0.12 else { return nil }
+        return 0.17 - TimeInterval(min(1, strength)) * 0.125
+    }
 }
