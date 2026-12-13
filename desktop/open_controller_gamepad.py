@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 import getpass
 import platform
@@ -156,6 +156,22 @@ def linux_gamepad() -> Iterator[Callable[[Event], None]]:
                 device.close()
 
 
+def run_gamepad_session(
+    connection: socket.socket, token: str, output: Callable[[], AbstractContextManager[Callable[[Event], None]]],
+    *, idle_timeout: float = 15.0,
+) -> None:
+    """Pair once, then open the selected output for exactly this stream."""
+    connection.settimeout(PAIR_TIMEOUT)
+    connection.sendall(f"OCG {token}\n".encode("ascii"))
+    lines = Lines(connection)
+    if lines.read(PAIR_TIMEOUT) != b"OK":
+        raise ProtocolError("Pairing failed. Check the code and select Gamepad on the phone.")
+    with output() as emit:
+        while (line := lines.read(idle_timeout)) is not None and line != b"R":
+            if line != b"P":
+                emit(parse_event(line))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emit-gamepad", action="store_true", help="Opt in to a live Linux uinput gamepad (default: preview).")
@@ -178,15 +194,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ProtocolError("Pairing code must contain exactly six ASCII digits.")
         with socket.create_connection((LOOPBACK, args.port), timeout=PAIR_TIMEOUT) as connection:
             connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            connection.sendall(f"OCG {token}\n".encode("ascii"))
-            lines = Lines(connection)
-            if lines.read(PAIR_TIMEOUT) != b"OK":
-                raise ProtocolError("Pairing failed. Check the code and select Gamepad on the phone.")
-            output = linux_gamepad() if args.emit_gamepad else nullcontext(preview)
-            with output as emit:
-                while (line := lines.read(args.idle_timeout)) is not None and line != b"R":
-                    if line != b"P":
-                        emit(parse_event(line))
+            output = linux_gamepad if args.emit_gamepad else lambda: nullcontext(preview)
+            run_gamepad_session(connection, token, output, idle_timeout=args.idle_timeout)
     except KeyboardInterrupt:
         return 130
     except (EOFError, getpass.GetPassWarning):

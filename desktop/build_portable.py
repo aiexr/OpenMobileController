@@ -14,7 +14,8 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     for title, entry, modules in (
         ("open-controller", "open_controller", ("open_controller.py",)),
-        ("open-controller-monitor", "open_controller_gui", ("open_controller.py", "open_controller_gui.py")),
+        ("open-controller-monitor", "open_controller_gui",
+         ("open_controller.py", "open_controller_gamepad.py", "open_controller_gui.py")),
     ):
         with tempfile.TemporaryDirectory() as temp:
             staging = Path(temp)

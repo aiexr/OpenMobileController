@@ -1,14 +1,16 @@
-"""Exercise the Gamepad CLI without opening an input device or requiring a phone."""
+"""Exercise the Gamepad CLI and GUI worker without an input device or phone."""
 from asyncio import CancelledError
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from io import StringIO
 import socket
+from threading import Event
 from types import SimpleNamespace
 from unittest import TestCase, mock
 
 import open_controller_gamepad as gamepad
+import open_controller_gui as gui
 
 
 BUTTON_CODES = {
@@ -74,6 +76,113 @@ class GamepadTests(TestCase):
         self.assertCountEqual(self.device.mock_calls[-len(neutral)-2:-2], neutral)
         self.assertEqual(self.device.mock_calls[-2:], [mock.call.syn(), mock.call.close()])
         self.device.close.assert_called_once_with()
+
+    def gui_session(self, connection, *, live=False):
+        self.resources.enter_context(mock.patch.object(gui, "connect", return_value=connection))
+        for adapter in ("live_keyboard", "mac_pointer", "mac_midi"):
+            self.resources.enter_context(mock.patch.object(gui, adapter, side_effect=AssertionError(adapter)))
+        return gui.DesktopSession(live=live, manual=True, mode="gamepad")
+
+    def test_gui_preview_never_opens_output_and_reports_last_control(self):
+        with mock.patch.object(gamepad, "linux_gamepad", side_effect=AssertionError("preview opened uinput")):
+            for host in ("Darwin", "Windows", "Linux"):
+                for frame, expected in (
+                    (b"B A 1", "A button pressed"), (b"B LT 0", "LT trigger released"),
+                    (b"J R -32767 72", "Right stick X -32767, Y 72"),
+                ):
+                    with self.subTest(host=host, frame=frame), mock.patch.object(gui.platform, "system", return_value=host):
+                        conn = fake_connection(b"O", b"K\nP\n" + frame + b"\nR\nB X 1\n")
+                        session = self.gui_session(conn)
+                        session.run("012345")
+                        conn.sendall.assert_called_once_with(b"OCG 012345\n")
+                        self.assertTrue(session.paired.is_set())
+                        self.assertEqual(session.last_input_status(), f"Gamepad preview: {expected}")
+
+    def test_gui_rejects_unsupported_live_before_usb(self):
+        for host in ("Darwin", "Windows"):
+            with (
+                self.subTest(host=host),
+                mock.patch.object(gui.platform, "system", return_value=host),
+                mock.patch.object(gui, "usb_route", side_effect=AssertionError("started USB")),
+                self.assertRaisesRegex(ValueError, "Linux only"),
+            ):
+                gui.DesktopSession(live=True, manual=False, mode="gamepad").run("012345")
+
+    def test_gui_requires_exact_pairing_before_output_and_reports_attach_failure(self):
+        self.fake_device()
+        conn = fake_connection(b"OK \nB A 1\n")
+        session = self.gui_session(conn, live=True)
+        with self.assertRaises(gui.ProtocolError) as caught:
+            session.run("012345")
+        self.assertFalse(session.paired.is_set())
+        self.assertIn("select Gamepad", gui.session_status_after(session, caught.exception))
+        self.open_device.assert_not_called()
+
+        self.open_device.side_effect = self.attach_error("denied")
+        session = self.gui_session(fake_connection(b"OK\nB A 1\n"), live=True)
+        with self.assertRaises(OSError) as caught:
+            session.run("012345")
+        self.assertTrue(session.paired.is_set())
+        self.assertIn("/dev/uinput", gui.session_status_after(session, caught.exception))
+        self.assertIsNone(session.last_input_status())
+
+    def test_gui_live_neutralizes_on_release_disconnect_and_failure(self):
+        codes = self.fake_device()
+        for end, error in ((b"R\nB X 1\n", None), (b"", None), (TimeoutError(), TimeoutError),
+                           (b"D KeyD\n", gui.ProtocolError), (b"M 1 2\n", gui.ProtocolError)):
+            with self.subTest(end=end):
+                self.device.reset_mock()
+                conn = fake_connection(b"OK\nB RT 1\nJ L 4 -5\n", end)
+                session = self.gui_session(conn, live=True)
+                if error:
+                    with self.assertRaises(error):
+                        session.run("012345")
+                else:
+                    session.run("012345")
+                conn.sendall.assert_called_once_with(b"OCG 012345\n")
+                self.assertEqual(session.last_input_status(), "Live Gamepad: Left stick X 4, Y -5")
+                self.assertIn(mock.call.write(codes.EV_KEY, codes.BTN_TR2, 1), self.device.mock_calls)
+                self.assertIn(mock.call.write(codes.EV_ABS, codes.ABS_Y, -5), self.device.mock_calls)
+                self.assert_neutral_and_closed(codes)
+                conn.__exit__.assert_called_once()
+
+    def test_gui_stop_during_pairing_or_read_drops_buffered_input(self):
+        codes = self.fake_device()
+        for pairing in (True, False):
+            with self.subTest(pairing=pairing):
+                self.open_device.reset_mock()
+                self.device.reset_mock()
+                waiting, stopped = Event(), Event()
+                conn = fake_connection()
+                session = self.gui_session(conn, live=True)
+
+                def recv(_size):
+                    if not pairing and not session.paired.is_set():
+                        return b"OK\nB A 1\n"
+                    waiting.set()
+                    if not stopped.wait(2):
+                        raise TimeoutError("Stop did not wake the worker")
+                    return b"OK\nB X 1\n" if pairing else b"J R 9 8\nB X 1\n"
+
+                conn.recv.side_effect = recv
+                conn.shutdown.side_effect = lambda _how: stopped.set()
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    worker = pool.submit(session.run, "012345")
+                    try:
+                        self.assertTrue(waiting.wait(2))
+                    finally:
+                        session.stop()
+                    with self.assertRaises(gui.Cancelled):
+                        worker.result(timeout=2)
+                conn.shutdown.assert_called_once_with(socket.SHUT_RDWR)
+                conn.__exit__.assert_called_once()
+                if pairing:
+                    self.open_device.assert_not_called()
+                else:
+                    self.assertEqual(self.device.mock_calls[:-len(BUTTON_CODES)-len(AXIS_CODES)-2], [
+                        mock.call.write(codes.EV_KEY, codes.BTN_SOUTH, 1), mock.call.syn(),
+                    ])
+                    self.assert_neutral_and_closed(codes)
 
     def test_loopback_preview_pairs_and_ends_on_r_without_waiting_for_eof(self):
         def phone(listener):

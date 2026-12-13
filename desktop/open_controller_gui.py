@@ -1,7 +1,7 @@
 """Pair an iPhone over USB and test or play with OpenController."""
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import os
@@ -13,6 +13,7 @@ import sys
 from threading import Event, Lock
 import time
 
+import open_controller_gamepad as gamepad
 from open_controller import (
     DEFAULT_MIDI_SETTINGS, DEFAULT_PORT, LOOPBACK, MIDI_BASE_MAX, MIDI_PAD_OFFSETS, PAIR_TOKEN,
     CoreMIDIError, InputAccessError, PointerModeMismatch, ProtocolError,
@@ -43,6 +44,8 @@ def session_status_after(session: DesktopSession, error: Exception | None) -> st
     if not session.paired.is_set() and (
         isinstance(error, ProtocolError) or (session.usb_connected.is_set() and isinstance(error, OSError))
     ):
+        if session.mode == "gamepad":
+            return "No pairing response. Unlock your iPhone, select Gamepad, and check the six-digit code and USB cable."
         mode = {"keyboard": "a button layout", "midi": "a button layout", "trackpad": "Trackpad", "tablet": "Tablet"}[session.mode]
         return f"No pairing response. Unlock your iPhone, select {mode} (Trackpad and Tablet must match on both devices), and check the six-digit code and USB cable."
     if session.paired.is_set() and (error is None or isinstance(error, ConnectionError)):
@@ -139,8 +142,10 @@ class DesktopSession:
         self, *, live: bool, manual: bool, mode: str = "keyboard",
         midi_settings: tuple[int, int, int] = DEFAULT_MIDI_SETTINGS,
     ):
-        if mode not in ("keyboard", "trackpad", "tablet", "midi"):
+        if mode not in ("keyboard", "trackpad", "tablet", "midi", "gamepad"):
             raise ValueError("Unsupported output mode.")
+        if mode == "gamepad" and live and platform.system() != "Linux":
+            raise ValueError("Live Gamepad output is available on Linux only. Use Test Input to preview.")
         if mode == "midi":
             validate_midi_settings(*midi_settings)
         self.mode = mode
@@ -154,10 +159,18 @@ class DesktopSession:
         self._socket: socket.socket | None = None
         self._last: tuple[str, bool] | None = None
         self._pointer: str | None = None
+        self._gamepad: gamepad.Event | None = None
 
     def last_input_status(self) -> str | None:
         with self._lock:
-            edge, pointer = self._last, self._pointer
+            edge, pointer, event = self._last, self._pointer, self._gamepad
+        if event is not None:
+            kind = "Live Gamepad" if self.live else "Gamepad preview"
+            if isinstance(event, gamepad.Stick):
+                side = "Left" if event.side == "L" else "Right"
+                return f"{kind}: {side} stick X {event.x}, Y {event.y}"
+            control = "trigger" if event.name in ("LT", "RT") else "button"
+            return f"{kind}: {event.name} {control} {'pressed' if event.pressed else 'released'}"
         if edge is None:
             return pointer
         key, down = edge
@@ -175,6 +188,24 @@ class DesktopSession:
                     self._socket.shutdown(socket.SHUT_RDWR)
                 except OSError:
                     pass
+
+    @contextmanager
+    def _gamepad_output(self):
+        # The phone accepted the code even if opening uinput subsequently fails.
+        self.paired.set()
+        if self.cancel.is_set():
+            raise Cancelled
+        with gamepad.linux_gamepad() if self.live else nullcontext(None) as emit:
+            def receive(event: gamepad.Event) -> None:
+                # Shutdown wakes recv, but a complete frame may already be buffered.
+                with self._lock:
+                    if self.cancel.is_set():
+                        raise Cancelled
+                    if emit is not None:
+                        emit(event)
+                    self._gamepad = event
+
+            yield receive
 
     def run(self, token: str) -> None:
         if not PAIR_TOKEN.fullmatch(token):
@@ -196,6 +227,9 @@ class DesktopSession:
             try:
                 conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 self.usb_connected.set()
+                if self.mode == "gamepad":
+                    gamepad.run_gamepad_session(conn, token, self._gamepad_output)
+                    return
 
                 posted: set[str] = set()
 
@@ -272,6 +306,7 @@ def main() -> int:
     modes = {"Keyboard": "keyboard"}
     if host == "Darwin":
         modes |= {"Trackpad": "trackpad", "Tablet": "tablet", "MIDI": "midi"}
+    modes["Gamepad"] = "gamepad"
     mode = tk.StringVar(value="Keyboard")
     midi_values = tuple(tk.StringVar(value=str(value)) for value in DEFAULT_MIDI_SETTINGS) if host == "Darwin" else ()
     session: DesktopSession | None = None
@@ -280,7 +315,7 @@ def main() -> int:
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="opencontroller-usb")
 
     def refresh_access() -> None:
-        if host != "Darwin":
+        if host != "Darwin" or mode.get() == "Gamepad":
             return
         try:
             allowed = mac_input_access_status()
@@ -369,11 +404,14 @@ def main() -> int:
                     "trackpad": "Trackpad on. Move a finger on your phone.",
                     "tablet": "Tablet on. Touch to point and draw.",
                     "midi": "Live MIDI on. Enable OpenController MIDI in your DAW.",
+                    "gamepad": "Gamepad connected. Live Linux output selected.",
                 }
                 if session.live:
                     status.set(ready[session.mode])
                 elif session.mode == "midi":
                     status.set("MIDI preview connected. No notes are sent.")
+                elif session.mode == "gamepad":
+                    status.set("Gamepad preview connected. No input will be sent.")
                 else:
                     status.set("Connected for testing. No input will be sent.")
             elif session.usb_connected.is_set() and not session.cancel.is_set():
@@ -425,7 +463,8 @@ def main() -> int:
     ttk.Label(frame, textvariable=status, wraplength=400).grid(sticky="w", pady=(10, 2))
     ttk.Label(frame, textvariable=last).grid(sticky="w")
     if host == "Darwin":
-        ttk.Label(frame, textvariable=access_status, wraplength=400).grid(sticky="w", pady=(4, 0))
+        access_label = ttk.Label(frame, textvariable=access_status, wraplength=400)
+        access_label.grid(sticky="w", pady=(4, 0))
     ttk.Separator(frame).grid(sticky="ew", pady=10)
     advanced = ttk.Checkbutton(frame, text="Use existing USB helper", variable=manual)
     advanced.grid(sticky="w")
@@ -437,10 +476,18 @@ def main() -> int:
     def update_mode(_event=None) -> None:
         chosen = mode.get()
         is_midi = chosen == "MIDI"
+        is_gamepad = chosen == "Gamepad"
+        preview_only = is_gamepad and host != "Linux"
         test_button.configure(text="Preview MIDI" if is_midi else "Test Input")
-        play_button.configure(text=f"Enable {chosen}")
+        play_button.configure(text="Preview only" if preview_only else f"Enable {chosen}")
+        play_button.state(["disabled" if preview_only else "!disabled"])
         mode_help.set({
             "Keyboard": "On the phone, choose a pad or arcade layout.",
+            "Gamepad": (
+                "Experimental. Select Gamepad on the phone. Preview only on this computer; use Test Input."
+                if preview_only else
+                "Experimental. Select Gamepad on the phone. Test Input previews only. Enable Gamepad needs evdev and /dev/uinput access."
+            ),
             "Trackpad": "Choose Trackpad on the phone. One finger moves, two scroll.",
             "Tablet": "Choose Tablet on the phone. The touch surface maps to your main display.",
             "MIDI": "Choose a pad layout on the phone. Preview MIDI shows notes without sending them. Enable MIDI opens the OpenController MIDI source for your DAW.",
@@ -453,7 +500,11 @@ def main() -> int:
             else:
                 midi_options.grid_remove()
         if permission_button:
-            permission_button.state(["disabled" if is_midi else "!disabled"])
+            permission_button.state(["disabled" if is_midi or is_gamepad else "!disabled"])
+            if is_gamepad:
+                access_label.grid_remove()
+            else:
+                access_label.grid()
 
     mode_picker.bind("<<ComboboxSelected>>", update_mode)
     idle()

@@ -33,9 +33,10 @@ python3 desktop/open_controller_gui.py
 ```
 
 1. Plug in and unlock your iPhone, then open OpenController on it.
-2. Select **Keyboard**, **Trackpad**, **Tablet**, or **MIDI**. Trackpad,
-   Tablet, and MIDI are available on Mac. Choose the matching phone mode
-   for Trackpad or Tablet; MIDI uses a button layout on the phone.
+2. Select **Keyboard** (default), **Gamepad** (experimental), **Trackpad**,
+   **Tablet**, or **MIDI**. Trackpad, Tablet, and MIDI are available on Mac.
+   Choose the matching phone mode for Gamepad, Trackpad or Tablet; MIDI uses
+   a button layout on the phone.
 3. Enter the phone's six-digit code. Choose **Test Input** (called
    **Preview MIDI** in MIDI mode) to check the connection without sending
    input, or **Enable** to send live input in the selected mode.
@@ -56,6 +57,27 @@ permission; Test Input never requests or needs it. Windows games may ignore
 software-generated input. Linux keyboard output requires the optional `evdev`
 package and existing
 `/dev/uinput` access.
+
+### Experimental Gamepad
+
+Choose **Gamepad** on both devices, enter the phone code, and press Return
+or **Test Input**. The preview shows the last button, digital trigger or
+stick position without creating a device or sending keys. macOS and Windows
+are preview-only.
+
+On Linux, **Stop** the preview, enter the current code and choose **Enable
+Gamepad** for a temporary generic virtual controller. This requires optional
+`evdev` in the running Python environment and existing `/dev/uinput` access.
+There is no keyboard fallback. Stop, closing the window, disconnects and
+session errors reset the controller and close it.
+
+Synthetic checks from the repository root (no phone, window or input device):
+
+```sh
+python3 -m unittest discover -s desktop -p 'test_gamepad.py' -v
+python3 -m unittest discover -s desktop -v
+python3 -I -S -c "import sys; sys.path.insert(0, 'desktop'); import packaged_gui"
+```
 
 ### Packages
 
@@ -147,7 +169,7 @@ not needed for MIDI. Neither mode configures IAC or other system MIDI routes.
   `./OpenController/OpenController` from the extracted directory. Keep the
   bundled files together. Built on Ubuntu 22.04 for a compatible glibc-based
   desktop with an available X11/XWayland display. No system Python is required.
-  The package bundles `evdev`, but live keyboard output still requires write
+  The package bundles `evdev`, but live keyboard and Gamepad output require write
   access to `/dev/uinput`. Use **Test Input** without that permission. Install
   your distribution's `iproxy` separately or use an existing local proxy.
 - **macOS arm64:** Open `OpenController-macOS-arm64.dmg` and copy
@@ -155,7 +177,8 @@ not needed for MIDI. Neither mode configures IAC or other system MIDI routes.
   may need explicit approval in macOS privacy/security settings. Live keyboard
   and pointer output need Accessibility permission for the app itself; MIDI
   and Test Input do not. The USB helper is separate.
-- Windows and Linux packages support keyboard mode. Live Trackpad, Tablet and MIDI modes
+- Windows and Linux packages support Keyboard and Gamepad preview. Live
+  Gamepad is Linux-only. Live Trackpad, Tablet and MIDI modes
   are currently Mac-only. Neither package installs USB helpers or changes
   permissions. The hosted release build checks GUI startup; that is not a
   physical USB or gameplay test.
