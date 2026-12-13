@@ -14,8 +14,9 @@ from threading import Event, Lock
 import time
 
 from open_controller import (
-    DEFAULT_PORT, LOOPBACK, MIDI_PAD_OFFSETS, PAIR_TOKEN, InputAccessError, ProtocolError,
-    live_keyboard, mac_midi, mac_pointer, request_mac_keyboard_access, run_pointer_session, run_session,
+    DEFAULT_PORT, LOOPBACK, MIDI_PAD_OFFSETS, PAIR_TOKEN, InputAccessError, PointerModeMismatch, ProtocolError,
+    live_keyboard, mac_input_access_status, mac_midi, mac_pointer, request_mac_keyboard_access,
+    run_pointer_session, run_session,
 )
 
 
@@ -34,11 +35,13 @@ def session_status_after(session: DesktopSession, error: Exception | None) -> st
         return "Disconnected."
     if isinstance(error, InputAccessError):
         return "Live input needs Accessibility permission. Choose Allow Input Control, or use Test Input without permission."
+    if session.paired.is_set() and isinstance(error, PointerModeMismatch):
+        return "Pointer modes do not match. Select the same Trackpad or Tablet mode on your Mac and iPhone, then reconnect."
     if not session.paired.is_set() and (
         isinstance(error, ProtocolError) or (session.usb_connected.is_set() and isinstance(error, OSError))
     ):
         mode = {"keyboard": "a button layout", "midi": "a button layout", "trackpad": "Trackpad", "tablet": "Tablet"}[session.mode]
-        return f"No pairing response. Unlock your iPhone, open {mode} in OpenController, and check the six-digit code and USB cable."
+        return f"No pairing response. Unlock your iPhone, select {mode} (Trackpad and Tablet must match on both devices), and check the six-digit code and USB cable."
     if session.paired.is_set() and (error is None or isinstance(error, ConnectionError)):
         return "iPhone disconnected. Unlock it, check the cable, and reconnect."
     if isinstance(error, TimeoutError) and session.paired.is_set():
@@ -46,6 +49,19 @@ def session_status_after(session: DesktopSession, error: Exception | None) -> st
     if error:
         return str(error)
     return "Disconnected."
+
+
+def request_input_control() -> str:
+    """Only invoked from the explicit macOS permission button."""
+    granted = request_mac_keyboard_access()
+    if granted:
+        return "Input control allowed."
+    subprocess.Popen(["/usr/bin/open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"])
+    return (
+        "In System Settings → Privacy & Security → Accessibility, enable OpenController "
+        "(or the Python launcher when running from source), then return and try Enable again. "
+        "Test Input needs no permission."
+    )
 
 
 def find_proxy() -> str | None:
@@ -237,6 +253,7 @@ def main() -> int:
     code = tk.StringVar()
     status = tk.StringVar(value="Not connected" if find_proxy() else usb_setup_hint(platform.system()))
     last = tk.StringVar(value="No input yet")
+    access_status = tk.StringVar()
     manual = tk.BooleanVar(value=False)
     host = platform.system()
     modes = {"Keyboard": "keyboard"}
@@ -248,6 +265,19 @@ def main() -> int:
     closing = False
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="opencontroller-usb")
 
+    def refresh_access() -> None:
+        if host != "Darwin":
+            return
+        try:
+            allowed = mac_input_access_status()
+        except OSError as exc:
+            access_status.set(f"Accessibility status unavailable: {exc}")
+        else:
+            access_status.set(
+                "Accessibility: allowed for this app." if allowed else
+                "Accessibility: not allowed for this app. Test Input works without it."
+            )
+
     def idle() -> None:
         for widget in (test_button, play_button, entry, advanced):
             widget.state(["!disabled"])
@@ -256,6 +286,7 @@ def main() -> int:
         mode_picker.state(["!disabled", "readonly"])
         stop_button.state(["disabled"])
         update_mode()
+        refresh_access()
 
     def start(live: bool) -> None:
         nonlocal session, future
@@ -285,12 +316,11 @@ def main() -> int:
 
     def request_access() -> None:
         try:
-            if request_mac_keyboard_access():
-                status.set("Input control is already allowed.")
-                return
-        except OSError:
-            pass
-        status.set("Enable the app or its launcher in System Settings → Privacy & Security → Accessibility, then try again.")
+            message = request_input_control()
+        except OSError as exc:
+            message = f"Could not request input control or open System Settings: {exc}. Open Privacy & Security → Accessibility manually."
+        refresh_access()
+        status.set(message)
 
     def refresh() -> None:
         nonlocal session, future
@@ -356,6 +386,8 @@ def main() -> int:
 
     ttk.Label(frame, textvariable=status, wraplength=400).grid(sticky="w", pady=(10, 2))
     ttk.Label(frame, textvariable=last).grid(sticky="w")
+    if host == "Darwin":
+        ttk.Label(frame, textvariable=access_status, wraplength=400).grid(sticky="w", pady=(4, 0))
     ttk.Separator(frame).grid(sticky="ew", pady=10)
     advanced = ttk.Checkbutton(frame, text="Use existing USB helper", variable=manual)
     advanced.grid(sticky="w")

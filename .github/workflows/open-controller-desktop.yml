@@ -63,6 +63,9 @@ jobs:
           SUFFIX: ${{ matrix.exe }}
         run: |
           python -c "import tkinter"
+          if [[ "$HOST" == "macOS" ]]; then
+            test "$(uname -m)" = arm64
+          fi
           python -m PyInstaller --noconfirm --onefile --console --distpath bundle --name open-controller desktop/open_controller.py
           gui_options=(--onedir)
           if [[ "$HOST" == "macOS" ]]; then
@@ -105,7 +108,16 @@ jobs:
           elif [[ "$HOST" == "Linux" ]]; then
             tar -czf release/OpenController-Linux-x64.tar.gz -C bundle OpenController Desktop.md LICENSE COPYING.GPL
           else
-            tar -czf release/OpenController-macOS-arm64-build.tar.gz -C bundle .
+            test -d bundle/OpenController.app/Contents/MacOS
+            codesign --verify --deep --strict bundle/OpenController.app
+            mkdir -p release/macos-staging
+            ditto bundle/OpenController.app release/macos-staging/OpenController.app
+            ln -s /Applications release/macos-staging/Applications
+            cp bundle/{Desktop.md,LICENSE,COPYING.GPL} release/macos-staging/
+            hdiutil create -volname OpenController -srcfolder release/macos-staging \
+              -format UDZO release/OpenController-macOS-arm64.dmg
+            hdiutil verify release/OpenController-macOS-arm64.dmg
+            rm -rf release/macos-staging
           fi
       - uses: actions/upload-artifact@v4
         with:

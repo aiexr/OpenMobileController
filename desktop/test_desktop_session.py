@@ -119,8 +119,23 @@ class DesktopSessionTests(TestCase):
         self.assertTrue(session.usb_connected.is_set())
         self.assertFalse(session.paired.is_set())
         message = gui.session_status_after(session, caught.exception)
-        self.assertIn("open Trackpad", message)
+        self.assertIn("select Trackpad", message)
+        self.assertIn("Trackpad and Tablet must match", message)
         self.assertIn("six-digit code", message)
+
+    def test_tablet_rejection_explains_mode_mismatch(self):
+        session = gui.DesktopSession(live=False, manual=True, mode="tablet")
+        session.usb_connected.set()
+        message = gui.session_status_after(session, gui.ProtocolError("Pairing rejected"))
+        self.assertIn("select Tablet", message)
+        self.assertIn("Trackpad and Tablet must match", message)
+
+    def test_paired_pointer_mode_mismatch_guides_reconnect(self):
+        session = gui.DesktopSession(live=False, manual=True, mode="tablet")
+        session.paired.set()
+        message = gui.session_status_after(session, gui.PointerModeMismatch("Pointer modes do not match."))
+        for text in ("Mac", "iPhone", "Trackpad", "Tablet", "reconnect"):
+            self.assertIn(text, message)
 
     def test_successful_pair_closes_and_surfaces_disconnect(self):
         session = gui.DesktopSession(live=False, manual=True)
@@ -142,6 +157,26 @@ class DesktopSessionTests(TestCase):
         self.assertIn("Test Input", hint)
         session.stop()
         self.assertEqual(gui.session_status_after(session, gui.InputAccessError()), "Disconnected.")
+
+    def test_permission_request_only_opens_settings_when_denied(self):
+        with (
+            mock.patch.object(gui, "request_mac_keyboard_access", return_value=False) as request,
+            mock.patch.object(gui.subprocess, "Popen") as open_settings,
+        ):
+            message = gui.request_input_control()
+        request.assert_called_once_with()
+        open_settings.assert_called_once_with([
+            "/usr/bin/open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        ])
+        self.assertIn("OpenController", message)
+        self.assertIn("Python launcher", message)
+        self.assertIn("Test Input", message)
+        with (
+            mock.patch.object(gui, "request_mac_keyboard_access", return_value=True),
+            mock.patch.object(gui.subprocess, "Popen") as open_settings,
+        ):
+            self.assertIn("allowed", gui.request_input_control())
+        open_settings.assert_not_called()
 
     def test_missing_helper_directions_do_not_require_gui(self):
         self.assertIn("brew install libusbmuxd", gui.usb_setup_hint("Darwin"))
