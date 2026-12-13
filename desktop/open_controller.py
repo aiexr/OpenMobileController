@@ -124,6 +124,135 @@ def run_session(
         keys.release()
 
 
+POINTER_BUTTON = re.compile(rb"(?:D|U) (MouseL|MouseR)")
+POINTER_MOTION = re.compile(rb"(M|S|A) (-?[0-9]{1,4}) (-?[0-9]{1,4})")
+PointerEmit = Callable[[str, int, int], None]
+
+
+def run_pointer_session(
+    connection: socket.socket, token: str, mode: str, emit: PointerEmit, *, idle_timeout: float = 15.0,
+) -> None:
+    if not PAIR_TOKEN.fullmatch(token) or mode not in ("trackpad", "tablet"):
+        raise ValueError("Pointer pairing requires a six-digit code and one pointer mode.")
+    reader = Frames(connection)
+    buttons = Keys(lambda button, down: emit(button, int(down), 0))
+    connection.settimeout(PAIR_TIMEOUT)
+    connection.sendall(f"OC2 {token}\n".encode("ascii"))
+    if reader.read(PAIR_TIMEOUT) != b"OK":
+        raise ProtocolError("Pointer pairing rejected; check the code and selected mode.")
+    try:
+        while (frame := reader.read(idle_timeout)) is not None:
+            if frame == b"P":
+                continue
+            if frame == b"R":
+                buttons.release()
+                continue
+            button = POINTER_BUTTON.fullmatch(frame)
+            if button:
+                name = button[1].decode("ascii")
+                (buttons.down if frame.startswith(b"D") else buttons.up)(name)
+                continue
+            motion = POINTER_MOTION.fullmatch(frame)
+            if not motion:
+                raise ProtocolError("Invalid pointer frame from the phone.")
+            op, x, y = motion[1].decode("ascii"), int(motion[2]), int(motion[3])
+            allowed = (
+                (op == "S" and -120 <= x <= 120 and -120 <= y <= 120)
+                or (op == "M" and mode == "trackpad" and -2048 <= x <= 2048 and -2048 <= y <= 2048)
+                or (op == "A" and mode == "tablet" and not motion[2].startswith(b"-")
+                    and not motion[3].startswith(b"-") and 0 <= x <= 9999 and 0 <= y <= 9999)
+            )
+            if not allowed:
+                raise ProtocolError("Pointer frame exceeds limits or does not match the selected mode.")
+            emit(op, x, y)
+    finally:
+        buttons.release()
+
+
+def mac_pointer() -> PointerEmit:
+    if platform.system() != "Darwin":
+        raise OSError("Live pointer output is available on macOS only.")
+    cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    u32, i32, ptr = ctypes.c_uint32, ctypes.c_int32, ctypes.c_void_p
+
+    class Point(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+    class Size(ctypes.Structure):
+        _fields_ = [("width", ctypes.c_double), ("height", ctypes.c_double)]
+
+    class Rect(ctypes.Structure):
+        _fields_ = [("origin", Point), ("size", Size)]
+
+    for library, name, args, ret in (
+        (cg, "CGPreflightPostEventAccess", [], ctypes.c_bool),
+        (cg, "CGEventCreate", [ptr], ptr),
+        (cg, "CGEventGetLocation", [ptr], Point),
+        (cg, "CGEventCreateMouseEvent", [ptr, u32, Point, u32], ptr),
+        (cg, "CGEventCreateScrollWheelEvent2", [ptr, u32, u32, i32, i32, i32], ptr),
+        (cg, "CGMainDisplayID", [], u32),
+        (cg, "CGDisplayBounds", [u32], Rect),
+        (cg, "CGEventPost", [u32, ptr], None),
+        (cf, "CFRelease", [ptr], None),
+    ):
+        fn = getattr(library, name)
+        fn.argtypes, fn.restype = args, ret
+    if not cg.CGPreflightPostEventAccess():
+        raise OSError("macOS has not granted this process permission to post input events.")
+    # CGEventTypes.h and IOKit hidsystem/IOLLEvent.h.
+    down_up_drag = {"MouseL": (1, 2, 6, 0), "MouseR": (3, 4, 7, 1)}
+    held: dict[str, None] = {}
+
+    def post(event):
+        if not event:
+            raise OSError("macOS could not create a pointer event.")
+        try:
+            cg.CGEventPost(0, event)
+        finally:
+            cf.CFRelease(event)
+
+    def position() -> Point:
+        event = cg.CGEventCreate(None)
+        if not event:
+            raise OSError("macOS could not read the cursor position.")
+        try:
+            return cg.CGEventGetLocation(event)
+        finally:
+            cf.CFRelease(event)
+
+    def emit(op: str, x: int, y: int) -> None:
+        if op == "S":
+            # Quartz wheel axes are vertical then horizontal (whole lines).
+            post(cg.CGEventCreateScrollWheelEvent2(None, 1, 2, y, x, 0))
+            return
+        if op in down_up_drag:
+            down, up, _, button = down_up_drag[op]
+            post(cg.CGEventCreateMouseEvent(None, down if x else up, position(), button))
+            if x:
+                held[op] = None
+            else:
+                held.pop(op, None)
+            return
+        if op == "A":
+            display = cg.CGDisplayBounds(cg.CGMainDisplayID())
+            point = Point(
+                display.origin.x + x / 9999 * max(0, display.size.width - 1),
+                display.origin.y + y / 9999 * max(0, display.size.height - 1),
+            )
+        else:
+            cursor = position()
+            point = Point(cursor.x + x, cursor.y + y)
+        recent = next(reversed(held), None)
+        if recent:
+            _, _, kind, button = down_up_drag[recent]
+        else:
+            kind, button = 5, 0  # kCGEventMouseMoved, kCGMouseButtonLeft.
+        post(cg.CGEventCreateMouseEvent(None, kind, point, button))
+
+    return emit
+
+
 def windows_keyboard() -> Emit:
     from ctypes import wintypes as w
 
@@ -247,6 +376,8 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Log input without changing desktop state (default).")
     mode.add_argument("--emit-keys", action="store_true", help="Opt into real local input on supported hosts.")
+    mode.add_argument("--emit-pointer", choices=("trackpad", "tablet"), help="Opt into live macOS pointer output.")
+    mode.add_argument("--pointer", choices=("trackpad", "tablet"), help="Preview an OC2 pointer session without emitting OS input.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Local iproxy port (default: 47823).")
     parser.add_argument("--idle-timeout", type=float, default=15.0, help="Seconds without a frame before disconnection (default: 15).")
     args = parser.parse_args(argv)
@@ -268,7 +399,16 @@ def main(argv: list[str] | None = None) -> int:
                 print("Live local keyboard input enabled. Press Ctrl+C to stop.", file=sys.stderr)
             conn = cleanup.enter_context(socket.create_connection((LOOPBACK, args.port), timeout=PAIR_TIMEOUT))
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            run_session(conn, token, emit, idle_timeout=args.idle_timeout)
+            pointer_mode = args.pointer or args.emit_pointer
+            if pointer_mode:
+                if args.emit_pointer:
+                    pointer = mac_pointer()
+                    print("Live local pointer input enabled. Press Ctrl+C to stop.", file=sys.stderr)
+                else:
+                    pointer = lambda op, x, y: print(f"{op} {x} {y}", flush=True)
+                run_pointer_session(conn, token, pointer_mode, pointer, idle_timeout=args.idle_timeout)
+            else:
+                run_session(conn, token, emit, idle_timeout=args.idle_timeout)
     except KeyboardInterrupt:
         return 130
     except (EOFError, getpass.GetPassWarning):
