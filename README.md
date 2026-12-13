@@ -2,7 +2,7 @@
 
 # OpenController
 
-Turn your iPhone or iPad into a wired controller. Start with four rhythm pads, switch to a Taiko drum or an arcade layout, or use the whole screen as a trackpad on your Mac.
+A wired controller for iPhone and iPad, built for low-latency input.
 
 [Desktop releases](https://github.com/aiexr/OpenController/releases) · [Build the iOS app](ios/README.md#build) · [Desktop setup](desktop/README.md)
 
