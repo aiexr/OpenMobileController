@@ -83,6 +83,15 @@ enum TaikoGeometryTests {
         precondition(sdvx.dials.map(\.clockwise) == ["KeyE", "KeyO"])
         precondition(!sdvx.dials[0].frame.intersects(sdvx.dials[1].frame))
         precondition(sdvx.pads.allSatisfy { pad in sdvx.dials.allSatisfy { !$0.frame.intersects(pad) } })
+        for size in [CGSize(width: 620, height: 180), CGSize(width: 800, height: 300), CGSize(width: 1100, height: 640)] {
+            let screen = CGRect(origin: CGPoint(x: 2, y: 3), size: size)
+            let layout = ArcadeGeometry(bounds: screen, preset: .sdvx, scratchRight: false)
+            precondition(layout.dials.allSatisfy { $0.frame.minY == screen.minY && $0.frame.maxY < layout.pads[0].minY })
+            precondition(layout.pads.allSatisfy { screen.contains($0) })
+            precondition(layout.pads[0].height >= size.height * 0.37)
+            precondition(layout.pads[4].height >= size.height * 0.22)
+            precondition(!layout.pads[0].intersects(layout.pads[4]))
+        }
 
         var rotary = RotarySteps()
         precondition(rotary.update(angle: .pi - 0.2) == 0)

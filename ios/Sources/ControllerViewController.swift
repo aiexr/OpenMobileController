@@ -530,7 +530,7 @@ private final class PadSurface: UIView {
             label.textColor = .white
             label.adjustsFontSizeToFitWidth = true
             label.minimumScaleFactor = 0.45
-            label.layer.cornerRadius = 10
+            label.layer.cornerRadius = preset == .sdvx ? 0 : 10
             label.layer.masksToBounds = true
             label.isUserInteractionEnabled = false
             addSubview(label)

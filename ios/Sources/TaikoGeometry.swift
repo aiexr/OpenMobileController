@@ -192,15 +192,15 @@ struct ArcadeGeometry {
                           counterclockwise: "KeyQ", clockwise: "KeyE", label: "Scratch")]
         case .sdvx:
             keys = ["KeyD", "KeyF", "KeyJ", "KeyK", "KeyC", "KeyM"]
-            let side = min(height * 0.43, width * 0.24)
-            let deck = min(width * 0.90, height * 3)
+            let side = min(height * 0.35, width * 0.24)
+            let deck = min(width * 0.96, height * 3.2)
             let left = x + (width - deck) / 2
             pads = (0..<4).map { lane in
-                CGRect(x: left + CGFloat(lane) * deck / 4 + 2, y: y + height * 0.46,
-                       width: max(0, deck / 4 - 4), height: height * 0.30)
+                CGRect(x: left + CGFloat(lane) * deck / 4 + 2, y: y + height * 0.37,
+                       width: max(0, deck / 4 - 4), height: height * 0.38)
             } + (0..<2).map { lane in
-                CGRect(x: left + CGFloat(lane) * deck / 2 + 2, y: y + height * 0.79,
-                       width: max(0, deck / 2 - 4), height: height * 0.20)
+                CGRect(x: left + CGFloat(lane) * deck / 2 + 2, y: y + height * 0.77,
+                       width: max(0, deck / 2 - 4), height: height * 0.225)
             }
             dials = [
                 Dial(frame: CGRect(x: left, y: y, width: side, height: side),
