@@ -26,7 +26,7 @@ xcodebuild -project OpenController.xcodeproj -scheme OpenController \
 
 ## Top bar
 
-Tap the left arrow or swipe the top bar left to hide it. Tap or swipe the remaining arrow right to bring it back.
+Tap the left arrow or swipe the top bar left to hide it. Tap **Show controls** or swipe it right to bring the bar back. Tap the pairing code to copy it, including while disconnected.
 
 ## Connect
 

@@ -37,6 +37,10 @@ class ProtocolError(Exception):
     """Invalid or unauthenticated input."""
 
 
+class PointerModeMismatch(ProtocolError):
+    """The phone sent pointer motion for a different selected mode."""
+
+
 class InputAccessError(OSError):
     """The user has not granted OS input-posting access."""
 
@@ -170,6 +174,13 @@ def run_pointer_session(
                     and not motion[3].startswith(b"-") and 0 <= x <= 9999 and 0 <= y <= 9999)
             )
             if not allowed:
+                opposite_mode = (
+                    (op == "M" and mode == "tablet" and -2048 <= x <= 2048 and -2048 <= y <= 2048)
+                    or (op == "A" and mode == "trackpad" and not motion[2].startswith(b"-")
+                        and not motion[3].startswith(b"-") and 0 <= x <= 9999 and 0 <= y <= 9999)
+                )
+                if opposite_mode:
+                    raise PointerModeMismatch("Pointer modes do not match.")
                 raise ProtocolError("Pointer frame exceeds limits or does not match the selected mode.")
             emit(op, x, y)
     finally:
@@ -236,6 +247,7 @@ def mac_pointer() -> PointerEmit:
     slop_squared = 16.0  # Four Quartz coordinate units.
     held: dict[str, tuple[float, float, float, int, bool]] = {}
     last: dict[str, tuple[float, float, float, int]] = {}
+    requested: Point | None = None
 
     def within(x0: float, y0: float, point: Point) -> bool:
         return (point.x - x0) ** 2 + (point.y - y0) ** 2 <= slop_squared
@@ -260,13 +272,14 @@ def mac_pointer() -> PointerEmit:
             cf.CFRelease(event)
 
     def emit(op: str, x: int, y: int) -> None:
+        nonlocal requested
         if op == "S":
             # Quartz wheel axes are vertical then horizontal (whole lines).
             post(cg.CGEventCreateScrollWheelEvent2(None, 1, 2, y, x, 0))
             return
         if op in down_up_drag:
             down, up, _, button = down_up_drag[op]
-            point = position()
+            point = requested if requested is not None else position()
             now = time.monotonic()
             if x:
                 previous = last.pop(op, None)
@@ -282,15 +295,18 @@ def mac_pointer() -> PointerEmit:
                 if not dragged and now - start <= interval and within(x0, y0, point):
                     last[op] = start, x0, y0, count
             return
+        display = cg.CGDisplayBounds(cg.CGMainDisplayID())
+        left, top = display.origin.x, display.origin.y
+        right = left + max(0, display.size.width - 1)
+        bottom = top + max(0, display.size.height - 1)
         if op == "A":
-            display = cg.CGDisplayBounds(cg.CGMainDisplayID())
-            point = Point(
-                display.origin.x + x / 9999 * max(0, display.size.width - 1),
-                display.origin.y + y / 9999 * max(0, display.size.height - 1),
-            )
+            point = Point(left + x / 9999 * (right - left), top + y / 9999 * (bottom - top))
         else:
-            cursor = position()
-            point = Point(cursor.x + x, cursor.y + y)
+            cursor = requested if requested is not None else position()
+            point = Point(
+                min(right, max(left, cursor.x + x)),
+                min(bottom, max(top, cursor.y + y)),
+            )
         count = 0
         recent = next(reversed(held), None)
         if recent:
@@ -302,6 +318,7 @@ def mac_pointer() -> PointerEmit:
         else:
             kind, button = 5, 0  # kCGEventMouseMoved, kCGMouseButtonLeft.
         post(cg.CGEventCreateMouseEvent(None, kind, point, button), count)
+        requested = point
 
     return emit
 
@@ -481,6 +498,14 @@ def mac_midi(
             check(cm.MIDIReceivedEventList(endpoint.value, buffer), "send")
 
         yield emit
+
+
+def mac_input_access_status() -> bool:
+    """Query event-posting access without prompting or changing system state."""
+    cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    cg.CGPreflightPostEventAccess.argtypes = []
+    cg.CGPreflightPostEventAccess.restype = ctypes.c_bool
+    return bool(cg.CGPreflightPostEventAccess())
 
 
 def request_mac_keyboard_access() -> bool:

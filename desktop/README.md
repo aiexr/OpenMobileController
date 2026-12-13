@@ -38,7 +38,9 @@ python3 desktop/open_controller_gui.py
    the phone. These three new outputs are Mac previews.
 3. Enter the phone's six-digit code. Choose **Test Input** to check the
    connection without sending input, or **Enable** to use the selected mode.
-   MIDI appears in your DAW as **OpenController MIDI** while enabled.
+   Trackpad and Tablet must match the mode selected on the phone; a mismatch
+   can reject pairing. MIDI appears in your DAW as **OpenController MIDI**
+   while enabled.
 4. Use **Stop** or unplug to release any input OpenController was holding.
 
 The desktop app starts and stops `iproxy` automatically if installed. On macOS,
@@ -47,11 +49,14 @@ port 47823, select **Use existing USB helper**. Windows and Linux need a working
 local `iproxy` setup or manual forwarding. The app won't install drivers, change
 permissions on its own, or listen on your network.
 
-On Mac, choose **Allow Input Control…** if macOS blocks keyboard output,
-then enable the app (or its Python launcher when running from source) in
-**System Settings → Privacy & Security → Accessibility**. Test Input does
-not need that permission. Windows games may ignore software-generated input.
-Linux keyboard output requires the optional `evdev` package and existing
+On Mac, the app shows read-only Accessibility status for its current process.
+Choose **Allow Input Control…** to explicitly request permission and open
+System Settings if needed. Enable OpenController (or the Python launcher when
+running from source) in **Privacy & Security → Accessibility**, then return
+and try Enable again. macOS may require restarting the app after changing
+permission; Test Input never requests or needs it. Windows games may ignore
+software-generated input. Linux keyboard output requires the optional `evdev`
+package and existing
 `/dev/uinput` access.
 
 ### Packages
@@ -71,10 +76,15 @@ graphical session. Linux key output from the portable CLI still needs evdev and
 existing uinput access. The phone still needs the separate USB forwarding step;
 neither package includes iproxy. The desktop app starts it when it is installed.
 
-The manually triggered **OpenController desktop builds** workflow packages
-unsigned executables for macOS (Apple silicon), Windows (x64), and Ubuntu 22.04
-Linux (x64), plus the portable archives. Its native builds are not installers
-and do not establish compatibility with all OS versions or architectures.
+The manually triggered **OpenController desktop builds** workflow produces
+`OpenController-Windows-x64.exe`, `OpenController-Linux-x64.tar.gz`, and
+`OpenController-macOS-arm64.dmg` (containing `OpenController.app`), plus the
+portable archives. The native packages are unsigned and not notarized; macOS
+Gatekeeper may block the app until you explicitly allow it. These are not
+installers and do not establish compatibility with all OS versions or
+architectures. Hosted smoke checks on Windows and Linux do not verify physical
+USB, permission prompts, or input delivery; macOS GUI startup needs a hands-on
+check in a logged-in desktop session.
 
 ### MIDI output on macOS
 
@@ -107,7 +117,12 @@ required or emulated by this mode.
   The package bundles `evdev`, but live keyboard output still requires write
   access to `/dev/uinput`. Use **Test Input** without that permission. Install
   your distribution's `iproxy` separately or use an existing local proxy.
-- Both packages support keyboard mode. Live Trackpad, Tablet and MIDI modes
+- **macOS arm64:** Open `OpenController-macOS-arm64.dmg` and copy
+  `OpenController.app` to a convenient location. The unsigned, unnotarized app
+  may need explicit approval in macOS privacy/security settings. Live keyboard
+  and pointer output need Accessibility permission for the app itself; MIDI
+  and Test Input do not. The USB helper is separate.
+- Windows and Linux packages support keyboard mode. Live Trackpad, Tablet and MIDI modes
   are currently Mac-only. Neither package installs USB helpers or changes
   permissions. The hosted release build checks GUI startup; that is not a
   physical USB or gameplay test.

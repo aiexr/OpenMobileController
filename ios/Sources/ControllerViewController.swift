@@ -5,7 +5,7 @@ final class ControllerViewController: UIViewController {
     private let surface = PadSurface()
     private let pointer = PointerSurface(frame: .zero)
     private let status = UILabel()
-    private let code = UILabel()
+    private let codeButton = UIButton(type: .system)
     private let picker = UIButton(type: .system)
     private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet"]
     private var selectedLayout = 0
@@ -37,48 +37,53 @@ final class ControllerViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 0.05, green: 0.07, blue: 0.10, alpha: 1)
-        view.tintColor = UIColor(red: 0.64, green: 0.96, blue: 0.87, alpha: 1)
+        view.backgroundColor = .systemBackground
+        view.tintColor = .systemMint
         overrideUserInterfaceStyle = .dark
 
-        let title = UILabel()
-        title.text = "OpenController"
-        title.font = .preferredFont(forTextStyle: .headline)
-        title.textColor = .white
-        title.adjustsFontSizeToFitWidth = true
-        title.minimumScaleFactor = 0.7
         status.text = "USB listener paused"
-        status.font = .preferredFont(forTextStyle: .caption1)
+        status.font = .preferredFont(forTextStyle: .subheadline)
         status.textColor = .secondaryLabel
-        status.adjustsFontSizeToFitWidth = true
-        status.minimumScaleFactor = 0.7
+        status.numberOfLines = 2
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        code.text = "Pair  " + transport.code
-        code.font = .monospacedDigitSystemFont(ofSize: 16, weight: .semibold)
-        code.textColor = view.tintColor
-        code.accessibilityLabel = "Pairing code " + transport.code.map(String.init).joined(separator: " ")
-        code.setContentCompressionResistancePriority(.required, for: .horizontal)
+        var pairStyle = UIButton.Configuration.plain()
+        pairStyle.image = UIImage(systemName: "doc.on.doc")
+        pairStyle.imagePadding = 5
+        pairStyle.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
+        codeButton.configuration = pairStyle
+        codeButton.setTitle("Pair " + transport.code, for: .normal)
+        codeButton.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 16, weight: .semibold)
+        codeButton.accessibilityLabel = "Copy pairing code " + transport.code.map(String.init).joined(separator: " ")
+        codeButton.accessibilityHint = "Copies the code to the clipboard"
+        codeButton.addTarget(self, action: #selector(copyPairingCode), for: .touchUpInside)
+        codeButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        codeButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
 
+        picker.configuration = .tinted()
         picker.accessibilityLabel = "Layout"
         picker.showsMenuAsPrimaryAction = true
         picker.setContentCompressionResistancePriority(.required, for: .horizontal)
         picker.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
 
+        slideButton.configuration = .gray()
         slideButton.addTarget(self, action: #selector(toggleSliding), for: .touchUpInside)
-        slideButton.titleLabel?.font = .preferredFont(forTextStyle: .caption1)
         slideButton.accessibilityLabel = "Slide across pads"
         slideButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         slideButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
 
-        let identity = UIStackView(arrangedSubviews: [title, status])
-        identity.axis = .vertical
-        identity.spacing = 2
-        let spacer = UIView()
+        let divider = UIView()
+        divider.backgroundColor = .separator
+        divider.widthAnchor.constraint(equalToConstant: 1).isActive = true
+        divider.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        let playControls = UIStackView(arrangedSubviews: [picker, slideButton])
+        playControls.spacing = 4
+        playControls.alignment = .center
         let hideHeader = UIButton(type: .system)
         setupHeaderHandle(hideHeader, symbol: "chevron.left", title: "Hide top bar", action: #selector(collapseHeader))
-        let header = UIStackView(arrangedSubviews: [identity, spacer, code, picker, slideButton, hideHeader])
+        let header = UIStackView(arrangedSubviews: [status, codeButton, divider, playControls, hideHeader])
         header.axis = .horizontal
-        header.spacing = 9
+        header.spacing = 8
         header.alignment = .center
 
         headerGlass = makeHeaderGlass()
@@ -86,6 +91,7 @@ final class ControllerViewController: UIViewController {
         hideSwipe.direction = .left
         headerGlass.contentView.addGestureRecognizer(hideSwipe)
         setupHeaderHandle(showHeader, symbol: "chevron.right", title: "Show top bar", action: #selector(expandHeader))
+        showHeader.configuration?.title = "Show controls"
         let showSwipe = UISwipeGestureRecognizer(target: self, action: #selector(expandHeader))
         showSwipe.direction = .right
         showHeader.addGestureRecognizer(showSwipe)
@@ -110,13 +116,13 @@ final class ControllerViewController: UIViewController {
             hideHeader.heightAnchor.constraint(equalToConstant: 44),
             showHeader.topAnchor.constraint(equalTo: safe.topAnchor, constant: 2),
             showHeader.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 6),
-            showHeader.widthAnchor.constraint(equalToConstant: 56),
-            showHeader.heightAnchor.constraint(equalToConstant: 32),
+            showHeader.widthAnchor.constraint(greaterThanOrEqualToConstant: 132),
+            showHeader.heightAnchor.constraint(equalToConstant: 44),
             headerGlass.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 6),
             headerGlass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -6),
             headerGlass.topAnchor.constraint(equalTo: safe.topAnchor, constant: 3),
-            header.leadingAnchor.constraint(equalTo: headerGlass.contentView.leadingAnchor, constant: 16),
-            header.trailingAnchor.constraint(equalTo: headerGlass.contentView.trailingAnchor, constant: -14),
+            header.leadingAnchor.constraint(equalTo: headerGlass.contentView.leadingAnchor, constant: 10),
+            header.trailingAnchor.constraint(equalTo: headerGlass.contentView.trailingAnchor, constant: -8),
             header.topAnchor.constraint(equalTo: headerGlass.contentView.topAnchor, constant: 7),
             header.bottomAnchor.constraint(equalTo: headerGlass.contentView.bottomAnchor, constant: -7),
             surface.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 4),
@@ -150,7 +156,8 @@ final class ControllerViewController: UIViewController {
             guard let self else { return }
             self.pointer.connected = connected
             self.status.text = message
-            self.status.textColor = connected ? self.view.tintColor : .secondaryLabel
+            self.status.textColor = message == "USB listener unavailable. Reopen the app." ? .systemRed :
+                connected ? self.view.tintColor : .secondaryLabel
             if connected != self.wasConnected {
                 self.wasConnected = connected
                 // Do not carry pads pressed before pairing across the handshake.
@@ -174,6 +181,11 @@ final class ControllerViewController: UIViewController {
         button.configuration = configuration
         button.accessibilityLabel = title
         button.addTarget(self, action: action, for: .touchUpInside)
+    }
+
+    @objc private func copyPairingCode() {
+        UIPasteboard.general.string = transport.code
+        UIAccessibility.post(notification: .announcement, argument: "Pairing code copied")
     }
 
     @objc private func collapseHeader() { setHeaderCollapsed(true) }
