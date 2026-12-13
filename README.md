@@ -1,0 +1,24 @@
+# Open Controller
+
+An iPhone can be whatever controller its owner lays out. Make a layout, map its controls to a desktop input device, then upload it so other people can download and remix it. Start wired: iPhone sends touch events over USB to a Windows or Mac companion, which presents the chosen input type to the game.
+
+## Layouts and outputs are separate
+
+A layout describes what the player touches: buttons, pads, sliders, or a scratch/turn zone. A mapping describes what the game receives: keyboard keys, relative mouse movement, or supported virtual gamepad buttons and axes. Keep mappings editable per game, so the same layout can work with different hosts and bindings. Share layouts as versioned data, not executable scripts or macros. Start with import/export, then add a community gallery where people can publish, discover, and remix layouts.
+
+| Starter layout | Input to prove |
+| --- | --- |
+| IIDX | Seven keys, scratch in both directions, and simultaneous holds and repeats. |
+| SDVX | Four BT, two FX, and two independent laser controls; bind to the inputs the host player accepts. |
+| osu! | A configurable pointer surface; compare absolute positioning with relative mouse movement, plus independent tap buttons. |
+| Fighting games | Directions and attack buttons that can be mapped as keyboard keys or a supported gamepad. |
+
+## First milestone: real wired input
+
+Prove one USB-connected iPhone on Windows with a desktop companion. Use the IIDX layout to send key-down and key-up directly from multitouch. Check fast repeats, chords, jitter, missed events, and automatic release of held keys when disconnected. Compare in the actual game against a wired keyboard. Explore Apple device USB transport through usbmux first; USB tethering is a possible fallback. Neither path makes the phone itself enumerate as a USB keyboard.
+
+Add macOS and other output modes after validating the transport. Do not claim game compatibility or latency numbers until measured. Keep gameplay input local; the layout gallery should never sit in the timing path.
+
+## Status
+
+Project brief only. No app, desktop companion, or public gallery yet.
