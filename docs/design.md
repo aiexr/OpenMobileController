@@ -15,13 +15,13 @@ A layout describes what the player touches: buttons, pads, sliders, or a scratch
 | ONGEKI | Six color buttons, two side hits, and a horizontal lever. Test whether a spring-centered slider and large edge pads are comfortable on iPad while holding other inputs. |
 | pop’n music | Nine large buttons in the arcade’s staggered layout, mapped to separate keys. |
 | Taiko | Four large zones for left/right center and rim; test fast alternating hits and simultaneous touches. |
-| Fighting games | Directions and attack buttons that can be mapped as keyboard keys or a supported gamepad. |
+| Fighting games | One all-button layout: directions on the left, Up under the thumb, and interchangeable four-button (Tekken-style) or six-button (Street Fighter Classic-style) action banks. |
 
 ## First milestone: real wired input
 
 Prove one USB-connected iPhone on Windows with a desktop companion. Use the IIDX layout to send key-down and key-up directly from multitouch. Check fast repeats, chords, jitter, missed events, and automatic release of held keys when disconnected. Compare in the actual game against a wired keyboard. Explore Apple device USB transport through usbmux first; USB tethering is a possible fallback. Neither path makes the phone itself enumerate as a USB keyboard.
 
-Add macOS and other output modes after validating the transport. Do not claim game compatibility or latency numbers until measured. Keep gameplay input local; the layout gallery should never sit in the timing path.
+Keep the layout schema and input messages independent of operating system. Test iOS to Windows first, then add a Linux companion using uinput. macOS is still a host target. Android is a phone client target; evaluate its wired transport separately rather than assuming the iOS method ports over. Do not claim game compatibility or latency numbers until measured. Keep gameplay input local; the layout gallery should never sit in the timing path.
 
 ## Status
 
