@@ -1,0 +1,220 @@
+import Foundation
+import Network
+import Security
+
+/// Runs on the main queue with the foreground scene. Never opens a LAN listener.
+final class ControllerTransport {
+    private enum Phase {
+        case stopped, starting, listening, pairing, connected, failed
+    }
+
+    let code = ControllerTransport.makeCode()
+    private(set) var connected = false
+    var onStatus: ((String, Bool) -> Void)?
+    private var listener: NWListener?
+    private var peer: NWConnection?
+    private var incoming = Data()
+    private var timer: DispatchSourceTimer?
+    private var pairTimeout: DispatchWorkItem?
+    private var pendingSends = 0
+    private var retryAfter = DispatchTime.now()
+
+    private static func makeCode() -> String {
+        // Rejection sampling avoids modulo bias, even though the code has a
+        // small search space and is not used on an untrusted network.
+        let range: UInt64 = 1_000_000
+        let limit = (UInt64(UInt32.max) + 1) / range * range
+        while true {
+            var word: UInt32 = 0
+            guard SecRandomCopyBytes(kSecRandomDefault, MemoryLayout<UInt32>.size, &word) == errSecSuccess else {
+                return String(format: "%06d", Int.random(in: 0..<1_000_000))
+            }
+            if UInt64(word) < limit {
+                return String(format: "%06d", Int(UInt64(word) % range))
+            }
+        }
+    }
+
+    func start() {
+        guard listener == nil else { return }
+        publish(.starting, "Starting USB listener…")
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        let parameters = NWParameters(tls: nil, tcp: tcp)
+        parameters.requiredLocalEndpoint = .hostPort(
+            host: NWEndpoint.Host("127.0.0.1"), port: NWEndpoint.Port(rawValue: 47823)!
+        )
+        parameters.acceptLocalOnly = true
+
+        do {
+            let listener = try NWListener(using: parameters)
+            self.listener = listener
+            listener.stateUpdateHandler = { [weak self, weak listener] state in
+                guard let self, let listener, self.listener === listener else { return }
+                switch state {
+                case .ready:
+                    if self.peer == nil {
+                        self.publish(.listening, "Waiting for USB companion")
+                    }
+                case .failed:
+                    self.stop()
+                    self.publish(.failed, "USB listener unavailable. Reopen the app.")
+                default:
+                    break
+                }
+            }
+            listener.newConnectionHandler = { [weak self, weak listener] connection in
+                guard let self, let listener, self.listener === listener else {
+                    connection.cancel()
+                    return
+                }
+                self.accept(connection)
+            }
+            listener.start(queue: .main)
+        } catch {
+            publish(.failed, "USB listener unavailable. Reopen the app.")
+        }
+    }
+
+    func stop() {
+        let previous = peer
+        let needsRelease = connected
+        clearPeer()
+        listener?.cancel()
+        listener = nil
+        if needsRelease, let previous {
+            // Best effort. The receiver also releases all currently held keys
+            // on EOF, timeout and protocol failure.
+            previous.send(content: Data("R\n".utf8), completion: .contentProcessed { _ in
+                previous.cancel()
+            })
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { previous.cancel() }
+        } else {
+            previous?.cancel()
+        }
+        publish(.stopped, "USB listener paused")
+    }
+
+    func down(_ key: String) { emit("D \(key)\n") }
+    func up(_ key: String) { emit("U \(key)\n") }
+    func releaseAll() { emit("R\n") }
+
+    private func accept(_ connection: NWConnection) {
+        guard listener != nil, peer == nil, DispatchTime.now() >= retryAfter else {
+            connection.cancel()
+            return
+        }
+        peer = connection
+        incoming.removeAll(keepingCapacity: true)
+        publish(.pairing, "Checking pairing code…")
+        let timeout = DispatchWorkItem { [weak self, weak connection] in
+            guard let self, let connection, self.peer === connection, !self.connected else { return }
+            self.disconnect(connection, badCode: true)
+        }
+        pairTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: timeout)
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            guard let self, let connection, self.peer === connection else { return }
+            switch state {
+            case .ready:
+                self.receiveCode(connection)
+            case .failed, .cancelled:
+                self.disconnect(connection)
+            default:
+                break
+            }
+        }
+        connection.start(queue: .main)
+    }
+
+    private func receiveCode(_ connection: NWConnection) {
+        let expected = Data("OC1 \(code)\n".utf8)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: expected.count + 1) { [weak self, weak connection] data, _, eof, error in
+            guard let self, let connection, self.peer === connection else { return }
+            if eof || error != nil {
+                self.disconnect(connection)
+                return
+            }
+            guard let data, !data.isEmpty else {
+                self.disconnect(connection)
+                return
+            }
+            self.incoming.append(data)
+            guard self.incoming.count <= expected.count, expected.starts(with: self.incoming) else {
+                self.disconnect(connection, badCode: true)
+                return
+            }
+            guard self.incoming.count == expected.count else {
+                self.receiveCode(connection)
+                return
+            }
+
+            self.pairTimeout?.cancel()
+            self.pairTimeout = nil
+            // Queue OK first, so even touches handled immediately afterward
+            // cannot overtake the handshake in the TCP stream.
+            self.write("OK\n", to: connection)
+            self.publish(.connected, "USB companion connected")
+            self.startHeartbeat()
+            self.watchForClose(connection)
+        }
+    }
+
+    private func watchForClose(_ connection: NWConnection) {
+        // The desktop sends nothing after its initial handshake. Any readable
+        // data, EOF, or failure after pairing is a reason to fail closed.
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self, weak connection] _, _, _, _ in
+            guard let self, let connection, self.peer === connection else { return }
+            self.disconnect(connection)
+        }
+    }
+
+    private func startHeartbeat() {
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in self?.emit("P\n") }
+        self.timer = timer
+        timer.resume()
+    }
+
+    private func emit(_ line: String) {
+        guard connected, let peer else { return }
+        write(line, to: peer)
+    }
+
+    private func write(_ line: String, to connection: NWConnection) {
+        guard pendingSends < 128 else {
+            disconnect(connection)
+            return
+        }
+        pendingSends += 1
+        connection.send(content: Data(line.utf8), completion: .contentProcessed { [weak self, weak connection] error in
+            guard let self, let connection, self.peer === connection else { return }
+            self.pendingSends -= 1
+            if error != nil { self.disconnect(connection) }
+        })
+    }
+
+    private func disconnect(_ connection: NWConnection, badCode: Bool = false) {
+        guard peer === connection else { return }
+        clearPeer()
+        if badCode { retryAfter = .now() + 1 }
+        connection.cancel()
+        publish(.listening, badCode ? "Pairing rejected. Check the code." : "Waiting for USB companion")
+    }
+
+    private func clearPeer() {
+        peer = nil
+        pendingSends = 0
+        incoming.removeAll(keepingCapacity: true)
+        pairTimeout?.cancel()
+        pairTimeout = nil
+        timer?.cancel()
+        timer = nil
+    }
+
+    private func publish(_ phase: Phase, _ message: String) {
+        connected = phase == .connected
+        onStatus?(message, connected)
+    }
+}

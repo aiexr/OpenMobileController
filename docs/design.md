@@ -30,3 +30,9 @@ Project brief only. No app, desktop companion, or public gallery yet.
 ## Desktop editor
 
 Use [OpenTabletDriver](https://github.com/OpenTabletDriver/OpenTabletDriver) as the reference: a native utility with a visible active area, selectable output modes, and direct bindings. Show the selected phone and layout, a live view of which controls are pressed, and the binding for the selected control. Keep the layout gallery separate from the editor and from the input process.
+
+## Platform UI
+
+- iOS and iPadOS: use system Liquid Glass for chrome such as pairing, layout selection, and settings on supported systems. Keep the play surface opaque with clear press states. Use native material or a solid surface for older systems and Reduce Transparency.
+- Android: use Jetpack Compose with Material 3 for pairing, the editor, and settings. Keep the input surface visually consistent with iOS rather than copying glass.
+- Windows, Linux, and macOS: share the same compact layout-and-bindings editor. Qt Widgets are a candidate for the real desktop utility; respect the host theme and keep input adapters separate. The current Tk input monitor is a test tool, not that editor.
