@@ -34,7 +34,8 @@ python3 desktop/open_controller_gui.py
 
 1. Plug in and unlock your iPhone, then open OpenController on it.
 2. Select **Keyboard** (default), **Gamepad** (experimental), **Trackpad**,
-   **Tablet**, or **MIDI**. Trackpad, Tablet, and MIDI are available on Mac.
+   **Tablet**, or **MIDI**. The source app offers Trackpad and Tablet on
+   macOS and Windows. MIDI is Mac-only.
    Choose the matching phone mode for Gamepad, Trackpad or Tablet; MIDI uses
    a button layout on the phone.
 3. Enter the phone's six-digit code. Choose **Test Input** (called
@@ -57,6 +58,27 @@ permission; Test Input never requests or needs it. Windows games may ignore
 software-generated input. Linux keyboard output requires the optional `evdev`
 package and existing
 `/dev/uinput` access.
+
+### Trackpad and Tablet on macOS and Windows
+
+Choose the same mode on the iPhone and computer. **Test Input** previews
+motion and clicks without moving the cursor. Choose **Enable Trackpad** for
+relative movement or **Enable Tablet** for absolute positioning on the
+primary display. Both modes support left and right clicks, dragging and
+scrolling. Tablet sends mouse input, not pen pressure.
+
+For the CLI, use the USB forwarding step above and preview with `--pointer
+trackpad` or `--pointer tablet`. To send real input on your own computer,
+use `--emit-pointer trackpad` or `--emit-pointer tablet` instead. Stop with
+Ctrl+C. A mode mismatch ends the session; match the modes and reconnect.
+
+The Windows source uses Win32 [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput)
+with [INPUT](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-input)
+and [MOUSEINPUT](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-mouseinput).
+Use it only with a normal, non-elevated foreground app on your local desktop.
+Windows may reject input; the receiver does not request elevation or install
+an input driver. Windows pointer delivery over USB has not been verified on
+real hardware. Existing downloads may not include these Windows modes.
 
 ### Experimental Gamepad
 
@@ -178,7 +200,7 @@ not needed for MIDI. Neither mode configures IAC or other system MIDI routes.
   and pointer output need Accessibility permission for the app itself; MIDI
   and Test Input do not. The USB helper is separate.
 - Windows and Linux packages support Keyboard and Gamepad preview. Live
-  Gamepad is Linux-only. Live Trackpad, Tablet and MIDI modes
-  are currently Mac-only. Neither package installs USB helpers or changes
+  Gamepad is Linux-only. For Windows Trackpad and Tablet, use the source
+  instructions above. Neither package installs USB helpers or changes
   permissions. The hosted release build checks GUI startup; that is not a
   physical USB or gameplay test.

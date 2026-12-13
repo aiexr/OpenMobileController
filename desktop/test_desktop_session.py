@@ -180,7 +180,7 @@ class DesktopSessionTests(TestCase):
         session = gui.DesktopSession(live=False, manual=True, mode="tablet")
         session.paired.set()
         message = gui.session_status_after(session, gui.PointerModeMismatch("Pointer modes do not match."))
-        for text in ("Mac", "iPhone", "Trackpad", "Tablet", "reconnect"):
+        for text in ("computer", "iPhone", "Trackpad", "Tablet", "reconnect"):
             self.assertIn(text, message)
 
     def test_successful_pair_closes_and_surfaces_disconnect(self):

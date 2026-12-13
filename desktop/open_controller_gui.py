@@ -17,7 +17,7 @@ import open_controller_gamepad as gamepad
 from open_controller import (
     DEFAULT_MIDI_SETTINGS, DEFAULT_PORT, LOOPBACK, MIDI_BASE_MAX, MIDI_PAD_OFFSETS, PAIR_TOKEN,
     CoreMIDIError, InputAccessError, PointerModeMismatch, ProtocolError,
-    live_keyboard, mac_input_access_status, mac_midi, mac_pointer, request_mac_keyboard_access,
+    live_keyboard, live_pointer, mac_input_access_status, mac_midi, request_mac_keyboard_access,
     run_pointer_session, run_session, validate_midi_settings,
 )
 
@@ -40,7 +40,7 @@ def session_status_after(session: DesktopSession, error: Exception | None) -> st
     if isinstance(error, CoreMIDIError):
         return f"{error} Use Preview MIDI to test the phone connection without sending notes."
     if session.paired.is_set() and isinstance(error, PointerModeMismatch):
-        return "Pointer modes do not match. Select the same Trackpad or Tablet mode on your Mac and iPhone, then reconnect."
+        return "Pointer modes do not match. Select the same Trackpad or Tablet mode on your computer and iPhone, then reconnect."
     if not session.paired.is_set() and (
         isinstance(error, ProtocolError) or (session.usb_connected.is_set() and isinstance(error, OSError))
     ):
@@ -212,7 +212,7 @@ class DesktopSession:
             raise ValueError("Enter the six-digit code from your iPhone.")
         with ExitStack() as cleanup:
             pointer_mode = self.mode in ("trackpad", "tablet")
-            pointer = mac_pointer() if pointer_mode and self.live else None
+            pointer = live_pointer() if pointer_mode and self.live else None
             emit = None
             if self.live and self.mode == "keyboard":
                 emit = cleanup.enter_context(live_keyboard())
@@ -304,8 +304,10 @@ def main() -> int:
     manual = tk.BooleanVar(value=False)
     host = platform.system()
     modes = {"Keyboard": "keyboard"}
+    if host in ("Darwin", "Windows"):
+        modes |= {"Trackpad": "trackpad", "Tablet": "tablet"}
     if host == "Darwin":
-        modes |= {"Trackpad": "trackpad", "Tablet": "tablet", "MIDI": "midi"}
+        modes["MIDI"] = "midi"
     modes["Gamepad"] = "gamepad"
     mode = tk.StringVar(value="Keyboard")
     midi_values = tuple(tk.StringVar(value=str(value)) for value in DEFAULT_MIDI_SETTINGS) if host == "Darwin" else ()

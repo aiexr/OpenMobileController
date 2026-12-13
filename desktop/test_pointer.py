@@ -1,9 +1,12 @@
 """OC2 receiver and native event selection, tested without posting any input."""
+import ctypes
+import struct
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
 
-from open_controller import PointerModeMismatch, ProtocolError, mac_pointer, main, run_pointer_session
+from open_controller import PointerModeMismatch, ProtocolError, live_pointer, mac_pointer, main, run_pointer_session, windows_keyboard
+from open_controller_gui import DesktopSession
 from test_open_controller import Connection
 
 
@@ -69,7 +72,7 @@ class PointerSessionTests(unittest.TestCase):
     def test_preview_routes_to_loopback_without_native_adapter(self):
         with patch("open_controller.getpass.getpass", return_value="024681"), patch(
             "open_controller.socket.create_connection"
-        ) as connect, patch("open_controller.mac_pointer") as native, patch("builtins.print") as log:
+        ) as connect, patch("open_controller.live_pointer") as native, patch("builtins.print") as log:
             connection = connect.return_value.__enter__.return_value
             connection.recv.side_effect = [b"OK\nA 0 9999\n", b""]
             self.assertEqual(main(["--pointer", "tablet"]), 0)
@@ -77,6 +80,117 @@ class PointerSessionTests(unittest.TestCase):
         self.assertEqual(connect.call_args.args[0], ("127.0.0.1", 47823))
         connection.sendall.assert_called_once_with(b"OC2 024681\n")
         log.assert_called_once_with("A 0 9999", flush=True)
+
+
+    def test_live_host_selection(self):
+        with patch("open_controller.platform.system") as host, patch("open_controller.mac_pointer") as mac:
+            host.return_value = "Darwin"
+            self.assertIs(live_pointer(), mac.return_value)
+            host.return_value = "Linux"
+            with self.assertRaisesRegex(OSError, "macOS and Windows"):
+                live_pointer()
+
+
+class WindowsPointerTests(unittest.TestCase):
+    def setUp(self):
+        host = patch("open_controller.platform.system", return_value="Windows")
+        host.start()
+        self.addCleanup(host.stop)
+        loader = patch("open_controller.ctypes.WinDLL", create=True)
+        self.send = loader.start().return_value.SendInput
+        self.addCleanup(loader.stop)
+        self.events = []
+        self.reject = None
+        self.send.side_effect = self.record
+
+    def record(self, count, address, size):
+        # Decode the actual ABI bytes at call time. 0P aligns the union to ULONG_PTR.
+        self.assertEqual(count, 1)
+        self.assertEqual(size, 40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28)
+        kind, dx, dy, data, flags, time, extra = struct.unpack("@I0PiiIIIP", ctypes.string_at(address, size))
+        self.assertEqual((kind, time, extra), (0, 0, 0))
+        self.events.append((flags, dx, dy, data))
+        return 0 if flags == self.reject else 1
+
+    def test_absolute_primary_display_rounds_including_edges(self):
+        emit = live_pointer()
+        emit("A", 0, 9999)
+        emit("A", 9998, 1)
+        emit("A", 5000, 4999)
+        self.assertEqual(self.events, [
+            (0x8001, 0, 65535, 0), (0x8001, 65528, 7, 0), (0x8001, 32771, 32764, 0),
+        ])
+
+    def test_wheels_use_separate_signed_deltas_and_skip_zero_axes(self):
+        emit = live_pointer()
+        emit("S", -2, 3)
+        emit("S", 0, 0)
+        emit("S", 0, -120)
+        emit("S", 1, 0)
+        emit("M", -2048, 2048)
+        self.assertEqual(self.events, [
+            (0x0800, 0, 0, 360), (0x1000, 0, 0, 0xFFFFFF10),
+            (0x0800, 0, 0, (-14400) & 0xFFFFFFFF), (0x1000, 0, 0, 120),
+            (0x0001, -2048, 2048, 0),
+        ])
+
+    def test_rejected_move_releases_each_held_button_once(self):
+        self.reject = 0x0001
+        conn = Connection([b"OK\nD MouseL\nD MouseL\nD MouseR\nM -5 2\nM 3 4\n"])
+        with self.assertRaisesRegex(OSError, "Windows refused"):
+            run_pointer_session(conn, "024681", "trackpad", live_pointer())
+        self.assertEqual(self.events, [
+            (0x0002, 0, 0, 0), (0x0008, 0, 0, 0), (0x0001, -5, 2, 0),
+            (0x0010, 0, 0, 0), (0x0004, 0, 0, 0),
+        ])
+
+    @patch("builtins.print")
+    @patch("open_controller.getpass.getpass", return_value="024681")
+    @patch("open_controller.socket.create_connection")
+    def test_cli_live_trackpad_drag(self, connect, _prompt, _print):
+        conn = connect.return_value.__enter__.return_value
+        conn.recv.side_effect = [b"OK\nD MouseL\nM 7 -2\nR\n", b""]
+        self.assertEqual(main(["--emit-pointer", "trackpad"]), 0)
+        conn.sendall.assert_called_once_with(b"OC2 024681\n")
+        self.assertEqual(self.events, [(2, 0, 0, 0), (1, 7, -2, 0), (4, 0, 0, 0)])
+
+    @patch("open_controller_gui.connect")
+    def test_gui_stop_releases_only_posted_buttons(self, connect):
+        session = DesktopSession(live=True, manual=True, mode="tablet")
+        conn = connect.return_value.__enter__.return_value
+
+        def frames():
+            yield b"OK\nA 0 9999\nD MouseR\n"
+            session.stop()
+            yield b"D MouseL\nA 0 0\n"
+            yield b""
+
+        conn.recv.side_effect = frames()
+        session.run("024681")
+        self.assertEqual(self.events, [(0x8001, 0, 65535, 0), (8, 0, 0, 0), (16, 0, 0, 0)])
+
+    @patch("open_controller_gui.connect")
+    def test_gui_preview_never_posts(self, connect):
+        session = DesktopSession(live=False, manual=True, mode="trackpad")
+        conn = connect.return_value.__enter__.return_value
+        conn.recv.side_effect = [b"OK\nM -5 2\n", b""]
+        session.run("024681")
+        self.assertEqual(session.last_input_status(), "Move: -5, 2")
+        self.send.assert_not_called()
+
+    def test_shared_input_preserves_keyboard_scan_codes(self):
+        keys = []
+
+        def record_key(count, address, size):
+            self.assertEqual(count, 1)
+            keys.append(struct.unpack_from("@I0PHHIIP", ctypes.string_at(address, size)))
+            return 1
+
+        self.send.side_effect = record_key
+        emit = windows_keyboard()
+        emit("KeyQ", True)
+        emit("KeyQ", False)
+        self.assertEqual(keys, [(1, 0, 0x10, 8, 0, 0), (1, 0, 0x10, 10, 0, 0)])
 
 
 class QuartzTests(unittest.TestCase):

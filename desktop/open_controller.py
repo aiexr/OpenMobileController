@@ -210,7 +210,7 @@ def mac_double_click_interval() -> float:
 
 def mac_pointer() -> PointerEmit:
     if platform.system() != "Darwin":
-        raise OSError("Live pointer output is available on macOS only.")
+        raise OSError("CoreGraphics pointer output requires macOS.")
     cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
     u32, i32, ptr = ctypes.c_uint32, ctypes.c_int32, ctypes.c_void_p
@@ -323,39 +323,95 @@ def mac_pointer() -> PointerEmit:
     return emit
 
 
-def windows_keyboard() -> Emit:
-    from ctypes import wintypes as w
+def _windows_input():
+    # Win32 LONG and DWORD are 32-bit even on x64; ULONG_PTR follows pointer size.
+    u16, u32, i32 = ctypes.c_uint16, ctypes.c_uint32, ctypes.c_int32
 
     class KeyboardInput(ctypes.Structure):
         _fields_ = [
-            ("wVk", w.WORD), ("wScan", w.WORD), ("dwFlags", w.DWORD),
-            ("time", w.DWORD), ("dwExtraInfo", ctypes.c_size_t),
+            ("wVk", u16), ("wScan", u16), ("dwFlags", u32),
+            ("time", u32), ("dwExtraInfo", ctypes.c_size_t),
         ]
 
     class MouseInput(ctypes.Structure):
         _fields_ = [
-            ("dx", w.LONG), ("dy", w.LONG), ("mouseData", w.DWORD),
-            ("dwFlags", w.DWORD), ("time", w.DWORD), ("dwExtraInfo", ctypes.c_size_t),
+            ("dx", i32), ("dy", i32), ("mouseData", u32),
+            ("dwFlags", u32), ("time", u32), ("dwExtraInfo", ctypes.c_size_t),
         ]
 
     class HardwareInput(ctypes.Structure):
-        _fields_ = [("uMsg", w.DWORD), ("wParamL", w.WORD), ("wParamH", w.WORD)]
+        _fields_ = [("uMsg", u32), ("wParamL", u16), ("wParamH", u16)]
 
     class InputPayload(ctypes.Union):
         _fields_ = [("ki", KeyboardInput), ("mi", MouseInput), ("hi", HardwareInput)]
 
     class Input(ctypes.Structure):
-        _fields_ = [("type", w.DWORD), ("payload", InputPayload)]
+        _fields_ = [("type", u32), ("payload", InputPayload)]
 
     send_input = ctypes.WinDLL("user32", use_last_error=True).SendInput
-    send_input.argtypes = [w.UINT, ctypes.POINTER(Input), ctypes.c_int]
-    send_input.restype = w.UINT
+    send_input.argtypes = [u32, ctypes.POINTER(Input), ctypes.c_int]
+    send_input.restype = u32
+    event = Input()
+    address, size = ctypes.byref(event), ctypes.sizeof(Input)
+
+    def send() -> bool:
+        return send_input(1, address, size) == 1
+
+    return event, send
+
+
+def windows_pointer() -> PointerEmit:
+    event, send = _windows_input()
+    event.type = 0  # INPUT_MOUSE
+    mouse = event.payload.mi
+    MOVE, ABSOLUTE = 0x0001, 0x8000
+    WHEEL, HWHEEL, WHEEL_DELTA = 0x0800, 0x1000, 120
+    down_up = {"MouseL": (0x0002, 0x0004), "MouseR": (0x0008, 0x0010)}
+
+    def post(flags: int, dx: int = 0, dy: int = 0, data: int = 0) -> None:
+        mouse.dx, mouse.dy = dx, dy
+        mouse.dwFlags, mouse.mouseData = flags, data  # DWORD preserves signed wheel bits.
+        if not send():
+            raise OSError("Windows refused the pointer event.")
+
+    def absolute(value: int) -> int:
+        return (value * 65535 + 4999) // 9999
+
+    def emit(op: str, x: int, y: int) -> None:
+        if op == "M":
+            post(MOVE, x, y)
+        elif op == "A":
+            post(MOVE | ABSOLUTE, absolute(x), absolute(y))
+        elif op == "S":
+            if y:
+                post(WHEEL, data=y * WHEEL_DELTA)
+            if x:
+                post(HWHEEL, data=x * WHEEL_DELTA)
+        else:
+            down, up = down_up[op]
+            post(down if x else up)
+
+    return emit
+
+
+def live_pointer() -> PointerEmit:
+    host = platform.system()
+    if host == "Darwin":
+        return mac_pointer()
+    if host == "Windows":
+        return windows_pointer()
+    raise OSError("Live pointer output is available on macOS and Windows only.")
+
+
+def windows_keyboard() -> Emit:
+    event, send = _windows_input()
+    event.type = 1  # INPUT_KEYBOARD
+    keyboard = event.payload.ki
 
     def emit(key: str, down: bool) -> None:
-        scan = 0x39 if key == "Space" else WINDOWS_SCAN[key[-1]]
-        flags = 0x0008 | (0 if down else 0x0002)  # SCANCODE | optional KEYUP.
-        event = Input(1, InputPayload(ki=KeyboardInput(0, scan, flags, 0, 0)))
-        if send_input(1, ctypes.byref(event), ctypes.sizeof(Input)) != 1:
+        keyboard.wScan = 0x39 if key == "Space" else WINDOWS_SCAN[key[-1]]
+        keyboard.dwFlags = 0x0008 | (0 if down else 0x0002)  # SCANCODE | optional KEYUP.
+        if not send():
             raise OSError(ctypes.get_last_error(), "Windows refused the key event.")
 
     return emit
@@ -550,7 +606,7 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Log input without changing desktop state (default).")
     mode.add_argument("--emit-keys", action="store_true", help="Opt into real local input on supported hosts.")
-    mode.add_argument("--emit-pointer", choices=("trackpad", "tablet"), help="Opt into live macOS pointer output.")
+    mode.add_argument("--emit-pointer", choices=("trackpad", "tablet"), help="Opt into live local pointer output on macOS or Windows.")
     mode.add_argument("--pointer", choices=("trackpad", "tablet"), help="Preview an OC2 pointer session without emitting OS input.")
     mode.add_argument("--emit-midi", action="store_true", help="Route OC1 pad presses to the OpenController MIDI source (macOS).")
     mode.add_argument("--check-midi", action="store_true", help="Check macOS CoreMIDI source creation and cleanup without sending notes or connecting to the phone.")
@@ -598,7 +654,7 @@ def main(argv: list[str] | None = None) -> int:
             pointer_mode = args.pointer or args.emit_pointer
             if pointer_mode:
                 if args.emit_pointer:
-                    pointer = mac_pointer()
+                    pointer = live_pointer()
                     print("Live local pointer input enabled. Press Ctrl+C to stop.", file=sys.stderr)
                 else:
                     pointer = lambda op, x, y: print(f"{op} {x} {y}", flush=True)
