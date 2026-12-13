@@ -13,8 +13,8 @@ from threading import Event, Lock
 import time
 
 from open_controller import (
-    DEFAULT_PORT, LOOPBACK, PAIR_TIMEOUT, PAIR_TOKEN, ProtocolError, live_keyboard,
-    request_mac_keyboard_access, run_session,
+    DEFAULT_PORT, LOOPBACK, MIDI_PAD_OFFSETS, PAIR_TIMEOUT, PAIR_TOKEN, ProtocolError,
+    live_keyboard, mac_midi, mac_pointer, request_mac_keyboard_access, run_pointer_session, run_session,
 )
 
 
@@ -88,7 +88,10 @@ def connect(port: int, proxy, cancel: Event) -> socket.socket:
 
 
 class DesktopSession:
-    def __init__(self, *, live: bool, manual: bool):
+    def __init__(self, *, live: bool, manual: bool, mode: str = "keyboard"):
+        if mode not in ("keyboard", "trackpad", "tablet", "midi"):
+            raise ValueError("Unsupported output mode.")
+        self.mode = mode
         self.live = live
         self.manual = manual
         self.cancel = Event()
@@ -96,10 +99,15 @@ class DesktopSession:
         self._lock = Lock()
         self._socket: socket.socket | None = None
         self._last: tuple[str, bool] | None = None
+        self._pointer: str | None = None
 
     def last_edge(self) -> tuple[str, bool] | None:
         with self._lock:
             return self._last
+
+    def last_pointer(self) -> str | None:
+        with self._lock:
+            return self._pointer
 
     def stop(self) -> None:
         self.cancel.set()
@@ -114,7 +122,13 @@ class DesktopSession:
         if not PAIR_TOKEN.fullmatch(token):
             raise ValueError("Enter the six-digit code from your iPhone.")
         with ExitStack() as cleanup:
-            emit = cleanup.enter_context(live_keyboard()) if self.live else None
+            pointer_mode = self.mode in ("trackpad", "tablet")
+            pointer = mac_pointer() if pointer_mode and self.live else None
+            emit = None
+            if self.live and self.mode == "keyboard":
+                emit = cleanup.enter_context(live_keyboard())
+            elif self.live and self.mode == "midi":
+                emit = cleanup.enter_context(mac_midi(48, 1, 100))
             port, proxy = cleanup.enter_context(usb_route(self.cancel, manual=self.manual))
             conn = cleanup.enter_context(connect(port, proxy, self.cancel))
             with self._lock:
@@ -141,7 +155,30 @@ class DesktopSession:
                     with self._lock:
                         self._last = key, down
 
-                run_session(conn, token, receive, on_paired=self.paired.set)
+                pointer_buttons: set[str] = set()
+                def receive_pointer(op: str, x: int, y: int) -> None:
+                    button = op in ("MouseL", "MouseR")
+                    if pointer:
+                        if button and not x:
+                            if op in pointer_buttons:
+                                pointer(op, x, y)
+                                pointer_buttons.discard(op)
+                        elif not self.cancel.is_set():
+                            if button:
+                                pointer_buttons.add(op)
+                            pointer(op, x, y)
+                    with self._lock:
+                        if button:
+                            side = "Left" if op == "MouseL" else "Right"
+                            self._pointer = f"{side} click {'pressed' if x else 'released'}"
+                        else:
+                            word = {"M": "Move", "S": "Scroll", "A": "Position"}[op]
+                            self._pointer = f"{word}: {x}, {y}"
+
+                if pointer_mode:
+                    run_pointer_session(conn, token, self.mode, receive_pointer, on_paired=self.paired.set)
+                else:
+                    run_session(conn, token, receive, on_paired=self.paired.set)
             finally:
                 with self._lock:
                     self._socket = None
@@ -161,7 +198,7 @@ def main() -> int:
         return 1
 
     root.title("OpenController")
-    root.minsize(470, 300)
+    root.minsize(470, 390)
     root.columnconfigure(0, weight=1)
     frame = ttk.Frame(root, padding=22)
     frame.grid(sticky="nsew")
@@ -172,6 +209,10 @@ def main() -> int:
     last = tk.StringVar(value="No input yet")
     manual = tk.BooleanVar(value=False)
     host = platform.system()
+    modes = {"Keyboard": "keyboard"}
+    if host == "Darwin":
+        modes |= {"Trackpad": "trackpad", "Tablet": "tablet", "MIDI": "midi"}
+    mode = tk.StringVar(value="Keyboard")
     session: DesktopSession | None = None
     future = None
     closing = False
@@ -182,7 +223,9 @@ def main() -> int:
             widget.state(["!disabled"])
         if permission_button:
             permission_button.state(["!disabled"])
+        mode_picker.state(["!disabled", "readonly"])
         stop_button.state(["disabled"])
+        update_mode()
 
     def start(live: bool) -> None:
         nonlocal session, future
@@ -193,7 +236,8 @@ def main() -> int:
             status.set("Enter the six-digit code from your iPhone.")
             entry.focus_set()
             return
-        session = DesktopSession(live=live, manual=manual.get())
+        session = DesktopSession(live=live, manual=manual.get(), mode=modes[mode.get()])
+        mode_picker.state(["disabled"])
         for widget in (test_button, play_button, entry, advanced):
             widget.state(["disabled"])
         if permission_button:
@@ -206,12 +250,12 @@ def main() -> int:
     def stop() -> None:
         if session:
             session.stop()
-            status.set("Stopping and releasing keys…")
+            status.set("Stopping and releasing held inputs…")
             stop_button.state(["disabled"])
 
     def request_access() -> None:
         if request_mac_keyboard_access():
-            status.set("Keyboard control is already allowed.")
+            status.set("Input control is already allowed.")
         else:
             status.set("Enable the app or its launcher in System Settings → Privacy & Security → Accessibility, then try again.")
 
@@ -219,9 +263,12 @@ def main() -> int:
         nonlocal session, future
         if session is not None and future is not None:
             edge = session.last_edge()
-            if edge:
+            pointer_status = session.last_pointer()
+            if pointer_status:
+                last.set(pointer_status)
+            elif edge:
                 key, down = edge
-                name = key.removeprefix("Key")
+                name = f"MIDI note {48 + MIDI_PAD_OFFSETS[key]}" if session.mode == "midi" else key.removeprefix("Key")
                 last.set(f"{name} {'pressed' if down else 'released'}")
             if future.done():
                 reason = "Disconnected"
@@ -245,7 +292,13 @@ def main() -> int:
                 status.set(reason)
                 idle()
             elif session.paired.is_set() and not session.cancel.is_set():
-                status.set("Keyboard on. Switch to your game." if session.live else "Connected for testing. No keys will be sent.")
+                ready = {
+                    "keyboard": "Keyboard on. Switch to your game.",
+                    "trackpad": "Trackpad on. Move a finger on your phone.",
+                    "tablet": "Tablet on. Touch to point and draw.",
+                    "midi": "MIDI on. Enable OpenController MIDI in your DAW.",
+                }
+                status.set(ready[session.mode] if session.live else "Connected for testing. No input will be sent.")
         if closing and future is None:
             root.destroy()
         else:
@@ -260,6 +313,11 @@ def main() -> int:
 
     ttk.Label(frame, text="OpenController", font=("TkDefaultFont", 23, "bold")).grid(sticky="w")
     ttk.Label(frame, text="Plug in your iPhone, open the app, and enter its code.").grid(sticky="w", pady=(6, 14))
+    ttk.Label(frame, text="Output").grid(sticky="w")
+    mode_picker = ttk.Combobox(frame, textvariable=mode, values=tuple(modes), width=18, state="readonly")
+    mode_picker.grid(sticky="w", pady=(3, 10))
+    mode_help = tk.StringVar()
+    ttk.Label(frame, textvariable=mode_help, wraplength=400).grid(sticky="w", pady=(0, 8))
     ttk.Label(frame, text="Pairing code").grid(sticky="w")
     entry = ttk.Entry(frame, textvariable=code, width=14, show="•")
     entry.grid(sticky="w", pady=(3, 10))
@@ -281,9 +339,22 @@ def main() -> int:
     advanced.grid(sticky="w")
     permission_button = None
     if host == "Darwin":
-        permission_button = ttk.Button(frame, text="Allow Keyboard Control…", command=request_access)
+        permission_button = ttk.Button(frame, text="Allow Input Control…", command=request_access)
         permission_button.grid(sticky="w", pady=(6, 0))
 
+    def update_mode(_event=None) -> None:
+        chosen = mode.get()
+        play_button.configure(text=f"Enable {chosen}")
+        mode_help.set({
+            "Keyboard": "On the phone, choose a pad or arcade layout.",
+            "Trackpad": "Choose Trackpad on the phone. One finger moves, two scroll.",
+            "Tablet": "Choose Tablet on the phone. The touch surface maps to your main display.",
+            "MIDI": "Choose a pad layout on the phone, then select OpenController MIDI in your DAW.",
+        }[chosen])
+        if permission_button:
+            permission_button.state(["disabled" if chosen == "MIDI" else "!disabled"])
+
+    mode_picker.bind("<<ComboboxSelected>>", update_mode)
     idle()
     entry.focus_set()
     root.protocol("WM_DELETE_WINDOW", close)

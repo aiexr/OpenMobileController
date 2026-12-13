@@ -11,8 +11,10 @@ final class ControllerTransport {
     let code = ControllerTransport.makeCode()
     private(set) var connected = false
     var onStatus: ((String, Bool) -> Void)?
+    private var mode: PointerMode = .keyboard
     private var listener: NWListener?
     private var peer: NWConnection?
+    private var drainingPeer: NWConnection?
     private var incoming = Data()
     private var timer: DispatchSourceTimer?
     private var pairTimeout: DispatchWorkItem?
@@ -54,7 +56,7 @@ final class ControllerTransport {
                 switch state {
                 case .ready:
                     if self.peer == nil {
-                        self.publish(.listening, "Waiting for USB companion")
+                        self.publish(.listening, self.waitingMessage)
                     }
                 case .failed:
                     self.stop()
@@ -77,30 +79,61 @@ final class ControllerTransport {
     }
 
     func stop() {
-        let previous = peer
-        let needsRelease = connected
-        clearPeer()
+        finishPeer()
         listener?.cancel()
         listener = nil
-        if needsRelease, let previous {
-            // Best effort. The receiver also releases all currently held keys
-            // on EOF, timeout and protocol failure.
-            previous.send(content: Data("R\n".utf8), completion: .contentProcessed { _ in
-                previous.cancel()
-            })
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { previous.cancel() }
-        } else {
-            previous?.cancel()
-        }
         publish(.stopped, "USB listener paused")
     }
 
-    func down(_ key: String) { emit("D \(key)\n") }
-    func up(_ key: String) { emit("U \(key)\n") }
+    func selectMode(_ next: PointerMode) {
+        guard mode != next else { return }
+        finishPeer()
+        mode = next
+        if listener != nil { publish(.listening, waitingMessage) }
+    }
+
+    private var waitingMessage: String {
+        mode == .keyboard ? "Waiting for USB companion" : "Connect desktop in " + (mode == .trackpad ? "Trackpad" : "Tablet") + " mode"
+    }
+
+    private func finishPeer() {
+        let previous = peer
+        let needsRelease = connected
+        clearPeer()
+        if needsRelease, let previous {
+            // Best effort. The receiver also releases all currently held keys
+            // on EOF, timeout and protocol failure.
+            drainingPeer = previous
+            let close = { [weak self, weak previous] in
+                guard let previous, self?.drainingPeer === previous else { return }
+                previous.cancel()
+                self?.drainingPeer = nil
+            }
+            previous.send(content: Data("R\n".utf8), completion: .contentProcessed { _ in close() })
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: close)
+        } else {
+            previous?.cancel()
+        }
+    }
+
+    private func supportsButton(_ key: String) -> Bool {
+        (key == "MouseL" || key == "MouseR") == (mode != .keyboard)
+    }
+
+    func down(_ key: String) { if supportsButton(key) { emit("D \(key)\n") } }
+    func up(_ key: String) { if supportsButton(key) { emit("U \(key)\n") } }
+
+    func pointerFrame(_ frame: PointerFrame) {
+        switch (mode, frame) {
+        case (.trackpad, .move), (.trackpad, .scroll), (.tablet, .absolute):
+            emit(frame.wire)
+        default: break
+        }
+    }
     func releaseAll() { emit("R\n") }
 
     private func accept(_ connection: NWConnection) {
-        guard listener != nil, peer == nil, DispatchTime.now() >= retryAfter else {
+        guard listener != nil, peer == nil, drainingPeer == nil, DispatchTime.now() >= retryAfter else {
             connection.cancel()
             return
         }
@@ -128,7 +161,7 @@ final class ControllerTransport {
     }
 
     private func receiveCode(_ connection: NWConnection) {
-        let expected = Data("OC1 \(code)\n".utf8)
+        let expected = Data(mode.greeting(code: code).utf8)
         connection.receive(minimumIncompleteLength: 1, maximumLength: expected.count + 1) { [weak self, weak connection] data, _, eof, error in
             guard let self, let connection, self.peer === connection else { return }
             if eof || error != nil {
@@ -200,7 +233,7 @@ final class ControllerTransport {
         clearPeer()
         if badCode { retryAfter = .now() + 1 }
         connection.cancel()
-        publish(.listening, badCode ? "Pairing rejected. Check the code." : "Waiting for USB companion")
+        publish(.listening, badCode ? "Check pairing code and desktop mode" : waitingMessage)
     }
 
     private func clearPeer() {

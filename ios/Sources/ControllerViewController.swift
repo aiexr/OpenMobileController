@@ -3,13 +3,32 @@ import UIKit
 final class ControllerViewController: UIViewController {
     private let transport = ControllerTransport()
     private let surface = PadSurface()
+    private let pointer = PointerSurface(frame: .zero)
     private let status = UILabel()
     private let code = UILabel()
     private let picker = UIButton(type: .system)
-    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX"]
+    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet"]
     private var selectedLayout = 0
     private let slideButton = UIButton(type: .system)
     private var wasConnected = false
+
+    private enum HapticLevel: String, CaseIterable {
+        case light = "Light", medium = "Medium", firm = "Firm"
+
+        var style: UIImpactFeedbackGenerator.FeedbackStyle {
+            switch self {
+            case .light: return .light
+            case .medium: return .medium
+            case .firm: return .heavy
+            }
+        }
+    }
+
+    private var hapticGenerator: UIImpactFeedbackGenerator?
+    private var hapticGeneration = 0
+    private var hapticPending = false
+    private var didEnableHaptics = false
+    private var isForeground = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -62,6 +81,8 @@ final class ControllerViewController: UIViewController {
         headerGlass.contentView.addSubview(header)
         view.addSubview(headerGlass)
         view.addSubview(surface)
+        pointer.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(pointer)
 
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
@@ -75,12 +96,30 @@ final class ControllerViewController: UIViewController {
             surface.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 4),
             surface.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -4),
             surface.topAnchor.constraint(equalTo: headerGlass.bottomAnchor, constant: 8),
-            surface.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -4)
+            surface.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -4),
+            pointer.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            pointer.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            pointer.topAnchor.constraint(equalTo: surface.topAnchor),
+            pointer.bottomAnchor.constraint(equalTo: surface.bottomAnchor)
         ])
 
+        surface.onTap = { [weak self] in self?.requestTapFeedback() }
         surface.onDown = { [weak self] key in self?.transport.down(key) }
         surface.onUp = { [weak self] key in self?.transport.up(key) }
-        surface.onReset = { [weak self] in self?.transport.releaseAll() }
+        surface.onReset = { [weak self] in
+            self?.transport.releaseAll()
+            self?.invalidateTapFeedback()
+        }
+        pointer.onDown = { [weak self] key in
+            self?.transport.down(key)
+            self?.requestTapFeedback()
+        }
+        pointer.onUp = { [weak self] key in self?.transport.up(key) }
+        pointer.onReset = { [weak self] in
+            self?.transport.releaseAll()
+            self?.invalidateTapFeedback()
+        }
+        pointer.onFrame = { [weak self] frame in self?.transport.pointerFrame(frame) }
         transport.onStatus = { [weak self] message, connected in
             guard let self else { return }
             self.status.text = message
@@ -89,6 +128,7 @@ final class ControllerViewController: UIViewController {
                 self.wasConnected = connected
                 // Do not carry pads pressed before pairing across the handshake.
                 self.surface.clear(emit: false)
+                self.pointer.clear(emit: false)
             }
         }
 
@@ -118,23 +158,29 @@ final class ControllerViewController: UIViewController {
 
     func resumeInput() {
         loadViewIfNeeded()
+        isForeground = true
         transport.start()
     }
 
     func suspendInput() {
         guard isViewLoaded else { return }
+        isForeground = false
+        invalidateTapFeedback()
         transport.stop()
         surface.clear(emit: false)
+        pointer.clear(emit: false)
     }
 
     private func updateLayoutMenu() {
+        didEnableHaptics = hapticsEnabled
         picker.setTitle(layouts[selectedLayout] + " ▾", for: .normal)
         picker.accessibilityValue = layouts[selectedLayout]
-        var actions = layouts.enumerated().map { index, name in
+        var actions: [UIMenuElement] = layouts.enumerated().map { index, name in
             UIAction(title: name, state: index == selectedLayout ? .on : .off) { [weak self] _ in
                 self?.applyLayout(index: index)
             }
         }
+        actions.append(makeHapticMenu())
         if selectedLayout == 3 {
             let right = UserDefaults.standard.bool(forKey: "iidxScratchRight")
             actions += [UIAction(title: right ? "Turntable: Move Left" : "Turntable: Move Right") { [weak self] _ in
@@ -166,6 +212,54 @@ final class ControllerViewController: UIViewController {
         }
     }
 
+    private var hapticPrefix: String { "tapHaptics." + layouts[selectedLayout] }
+    private var hapticsEnabled: Bool { UserDefaults.standard.bool(forKey: hapticPrefix + ".enabled") }
+    private var hapticLevel: HapticLevel {
+        UserDefaults.standard.string(forKey: hapticPrefix + ".level").flatMap(HapticLevel.init(rawValue:)) ?? .medium
+    }
+
+    private func makeHapticMenu() -> UIMenu {
+        let enabled = hapticsEnabled
+        let current = hapticLevel
+        let prefix = hapticPrefix
+        let toggle = UIAction(title: "Enabled", state: enabled ? .on : .off) { [weak self] _ in
+            UserDefaults.standard.set(!enabled, forKey: prefix + ".enabled")
+            self?.invalidateTapFeedback()
+            self?.updateLayoutMenu()
+        }
+        let levels = HapticLevel.allCases.map { level in
+            UIAction(title: level.rawValue, state: level == current ? .on : .off) { [weak self] _ in
+                UserDefaults.standard.set(level.rawValue, forKey: prefix + ".level")
+                self?.invalidateTapFeedback()
+                self?.updateLayoutMenu()
+            }
+        }
+        return UIMenu(title: enabled ? "Tap haptics: " + current.rawValue : "Tap haptics: Off",
+                      children: [toggle, UIMenu(title: "Intensity", options: .displayInline, children: levels)])
+    }
+
+    private func invalidateTapFeedback() {
+        hapticGeneration &+= 1
+        hapticPending = false
+        hapticGenerator = nil
+    }
+
+    private func requestTapFeedback() {
+        guard isForeground, didEnableHaptics, !hapticPending else { return }
+        hapticPending = true
+        let generation = hapticGeneration
+        // Send input synchronously; schedule at most one impact per input batch.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, generation == self.hapticGeneration else { return }
+            self.hapticPending = false
+            guard self.isForeground, self.didEnableHaptics else { return }
+            if self.hapticGenerator == nil {
+                self.hapticGenerator = UIImpactFeedbackGenerator(style: self.hapticLevel.style)
+            }
+            self.hapticGenerator?.impactOccurred()
+        }
+    }
+
     private var laserSensitivity: CGFloat {
         let value = UserDefaults.standard.double(forKey: "sdvxLaserSensitivity")
         return value > 0 ? CGFloat(value) : 1
@@ -188,8 +282,19 @@ final class ControllerViewController: UIViewController {
     }
 
     private func applyLayout(index: Int) {
+        if selectedLayout != index { invalidateTapFeedback() }
         selectedLayout = index
         updateLayoutMenu()
+        let mode: PointerMode = index == 5 ? .trackpad : index == 6 ? .tablet : .keyboard
+        if mode != pointer.mode {
+            surface.clear(emit: false)
+            pointer.mode = mode
+            transport.selectMode(mode)
+        }
+        pointer.isHidden = mode == .keyboard
+        surface.isHidden = mode != .keyboard
+        slideButton.isHidden = mode != .keyboard
+        guard mode == .keyboard else { return }
         setSliding(UserDefaults.standard.bool(forKey: slidePreferenceKey(index)))
         if index == 2 {
             surface.setKeys(TaikoGeometry.keys, taiko: true)
@@ -211,6 +316,7 @@ final class ControllerViewController: UIViewController {
 }
 
 private final class PadSurface: UIView {
+    var onTap: (() -> Void)?
     var onDown: ((String) -> Void)?
     var onUp: ((String) -> Void)?
     var onReset: (() -> Void)?
@@ -477,12 +583,15 @@ private final class PadSurface: UIView {
                 dialTouches[touch] = input
                 dialViews[index].alpha = 0.75
                 if arcadePreset == .sdvx && laserLever { startLeverTimer() }
+                onTap?()
                 continue
             }
             let lane = geometry.lane(at: point)
             guard lane != nil || sliding else { continue }
+            let initialPress = lane.map { !ownership.isHeld($0) } ?? false
             samples[touch] = point
             assign(touch, to: lane)
+            if initialPress { onTap?() }
         }
     }
 

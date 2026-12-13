@@ -1,6 +1,6 @@
 # iOS controller
 
-OpenController sends button presses from an iPhone or iPad to the desktop companion. The app has five landscape layouts:
+OpenController sends button presses from an iPhone or iPad to the desktop companion. Choose a keyboard layout, Trackpad, or Tablet from the layout menu:
 
 | Layout | Keys |
 | --- | --- |
@@ -45,3 +45,21 @@ swiftc Sources/TaikoGeometry.swift Tests/TaikoGeometryTests.swift -o "$out/taiko
 For IIDX, turn a finger around the scratch pad. To swap its side without changing the key map, open the layout menu while in IIDX and choose **Turntable: Move Right** or **Turntable: Move Left**.
 
 For SDVX, select **Laser mode** from the layout menu. **Swipe** sends relative pulses as you drag horizontally. **Lever** sends repeated pulses while held off center and returns to center on release. **Laser sensitivity** is also saved. The left and right controls work independently of each other and the note pads. There is no Absolute or Assist mode: this build sends key presses, not analog or absolute axes. Bind the keys from the table in the destination game. Compatibility and timing vary by game and host; rotary timing has not been measured on hardware.
+
+## Trackpad and Tablet
+
+In Trackpad mode, slide one finger to move the pointer or two to scroll. Press a click button; keep it held with one finger and move on the pad with another to drag. In Tablet mode, the pad maps directly to the host’s primary display. Touch to press and drag, then lift to release. No pressure data is sent.
+
+Pair the desktop with the matching pointer mode (`--pointer trackpad|tablet` previews events, and `--emit-pointer trackpad|tablet` enables macOS cursor output). These sessions use OC2; keyboard layouts keep using OC1. Switching between keyboard and pointer modes or between Trackpad and Tablet releases input and closes the current session, so reconnect the desktop with the matching mode. Physical USB and desktop pointer behavior are not covered by the geometry tests.
+
+To verify pointer frame limits, relative/scroll transitions and absolute mapping on a Mac:
+
+```sh
+out="$(mktemp -d)"
+swiftc Sources/PointerGeometry.swift Tests/PointerGeometryTests.swift -o "$out/pointer-tests"
+"$out/pointer-tests"
+```
+
+## Tap haptics
+
+Open the layout menu and select **Tap haptics**. Turn on **Enabled** and choose Light, Medium, or Firm. Each layout remembers its own settings, and haptics are off by default. Feedback is for deliberate presses, including a Trackpad click or a Tablet pen-down, not every movement, held repeat, or slide crossing. iOS controls whether the device can play the feedback.

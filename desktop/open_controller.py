@@ -131,6 +131,7 @@ PointerEmit = Callable[[str, int, int], None]
 
 def run_pointer_session(
     connection: socket.socket, token: str, mode: str, emit: PointerEmit, *, idle_timeout: float = 15.0,
+    on_paired: Callable[[], None] | None = None,
 ) -> None:
     if not PAIR_TOKEN.fullmatch(token) or mode not in ("trackpad", "tablet"):
         raise ValueError("Pointer pairing requires a six-digit code and one pointer mode.")
@@ -141,6 +142,8 @@ def run_pointer_session(
     if reader.read(PAIR_TIMEOUT) != b"OK":
         raise ProtocolError("Pointer pairing rejected; check the code and selected mode.")
     try:
+        if on_paired is not None:
+            on_paired()
         while (frame := reader.read(idle_timeout)) is not None:
             if frame == b"P":
                 continue
@@ -360,6 +363,76 @@ def live_keyboard() -> Iterator[Emit]:
     yield factory()
 
 
+MIDI_PAD_ORDER = tuple("Key" + letter for letter in "QWERTYUIOPASDFGHJKLZXCVBNM") + ("Space",)
+MIDI_PAD_OFFSETS = {key: offset for offset, key in enumerate(MIDI_PAD_ORDER)}
+
+
+def midi_note_word(key: str, down: bool, base: int, channel: int, velocity: int) -> int:
+    """Encode one MIDI 1.0 channel-voice UMP word, group 0."""
+    status = (0x90 if down else 0x80) | (channel - 1)
+    return (0x2 << 28) | (status << 16) | ((base + MIDI_PAD_OFFSETS[key]) << 8) | (velocity if down else 0)
+
+
+@contextmanager
+def mac_midi(
+    base: int, channel: int, velocity: int, *, name: str = "OpenController MIDI",
+) -> Iterator[Emit]:
+    if platform.system() != "Darwin":
+        raise OSError("Live MIDI output is available on macOS only.")
+    if not (0 <= base <= 101 and 1 <= channel <= 16 and 1 <= velocity <= 127):
+        raise ValueError("MIDI base must be 0–101, channel 1–16 and velocity 1–127.")
+    cm = ctypes.CDLL("/System/Library/Frameworks/CoreMIDI.framework/CoreMIDI")
+    cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    libc = ctypes.CDLL(None)
+    u32, i32, u64, ptr = ctypes.c_uint32, ctypes.c_int32, ctypes.c_uint64, ctypes.c_void_p
+    u32p = ctypes.POINTER(u32)
+    for library, symbol, argtypes, restype in (
+        (cm, "MIDIClientCreate", [ptr, ptr, ptr, u32p], i32),
+        (cm, "MIDIClientDispose", [u32], i32),
+        (cm, "MIDISourceCreateWithProtocol", [u32, ptr, i32, u32p], i32),
+        (cm, "MIDIEndpointDispose", [u32], i32),
+        (cm, "MIDIEventListInit", [ptr, i32], ptr),
+        (cm, "MIDIEventListAdd", [ptr, ctypes.c_size_t, ptr, u64, ctypes.c_size_t, u32p], ptr),
+        (cm, "MIDIReceivedEventList", [u32, ptr], i32),
+        (cf, "CFStringCreateWithCString", [ptr, ctypes.c_char_p, u32], ptr),
+        (cf, "CFRelease", [ptr], None),
+        (libc, "mach_absolute_time", [], u64),
+    ):
+        fn = getattr(library, symbol)
+        fn.argtypes, fn.restype = argtypes, restype
+    def check(status: int, action: str) -> None:
+        if status == -10833:  # kMIDINoConnection
+            raise OSError(f"CoreMIDI {action} could not connect to the MIDI service (-10833). Try a regular Terminal in your Mac login session.")
+        if status:
+            raise OSError(f"CoreMIDI {action} failed (OSStatus {status}).")
+
+    # Use CoreMIDI's packet builders; there is no hard-coded struct layout.
+    # The aligned buffer only needs to contain one 32-bit UMP word per call.
+    buffer = (u64 * 8)()
+    protocol = 1  # kMIDIProtocol_1_0
+    with ExitStack() as cleanup:
+        label = cf.CFStringCreateWithCString(None, name.encode("utf-8"), 0x08000100)
+        if not label:
+            raise OSError("CoreMIDI source name allocation failed.")
+        cleanup.callback(cf.CFRelease, label)
+        client, endpoint = u32(), u32()
+        check(cm.MIDIClientCreate(label, None, None, ctypes.byref(client)), "client creation")
+        cleanup.callback(lambda: check(cm.MIDIClientDispose(client.value), "client disposal"))
+        check(cm.MIDISourceCreateWithProtocol(client.value, label, protocol, ctypes.byref(endpoint)), "source creation")
+        cleanup.callback(lambda: check(cm.MIDIEndpointDispose(endpoint.value), "source disposal"))
+
+        def emit(key: str, down: bool) -> None:
+            word = u32(midi_note_word(key, down, base, channel, velocity))
+            packet = cm.MIDIEventListInit(buffer, protocol)
+            if not packet or not cm.MIDIEventListAdd(
+                buffer, ctypes.sizeof(buffer), packet, libc.mach_absolute_time(), 1, ctypes.byref(word)
+            ):
+                raise OSError("CoreMIDI could not build the MIDI message.")
+            check(cm.MIDIReceivedEventList(endpoint.value, buffer), "send")
+
+        yield emit
+
+
 def request_mac_keyboard_access() -> bool:
     cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     cg.CGRequestPostEventAccess.argtypes = []
@@ -378,6 +451,10 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--emit-keys", action="store_true", help="Opt into real local input on supported hosts.")
     mode.add_argument("--emit-pointer", choices=("trackpad", "tablet"), help="Opt into live macOS pointer output.")
     mode.add_argument("--pointer", choices=("trackpad", "tablet"), help="Preview an OC2 pointer session without emitting OS input.")
+    mode.add_argument("--emit-midi", action="store_true", help="Route OC1 pad presses to the OpenController MIDI source (macOS).")
+    parser.add_argument("--midi-base", type=int, default=48, help="Note number for the Q pad (default: 48).")
+    parser.add_argument("--midi-channel", type=int, default=1, help="MIDI channel, 1–16 (default: 1).")
+    parser.add_argument("--midi-velocity", type=int, default=100, help="Note-on velocity, 1–127 (default: 100).")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Local iproxy port (default: 47823).")
     parser.add_argument("--idle-timeout", type=float, default=15.0, help="Seconds without a frame before disconnection (default: 15).")
     args = parser.parse_args(argv)
@@ -385,6 +462,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("port must be between 1 and 65535")
     if not 1 <= args.idle_timeout <= 300:
         parser.error("idle timeout must be between 1 and 300 seconds")
+
+    if args.emit_midi and not (0 <= args.midi_base <= 101 and 1 <= args.midi_channel <= 16 and 1 <= args.midi_velocity <= 127):
+        parser.error("MIDI base must be 0–101, channel 1–16 and velocity 1–127")
 
     try:
         with warnings.catch_warnings():
@@ -397,6 +477,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.emit_keys:
                 emit = cleanup.enter_context(live_keyboard())
                 print("Live local keyboard input enabled. Press Ctrl+C to stop.", file=sys.stderr)
+            elif args.emit_midi:
+                emit = cleanup.enter_context(mac_midi(args.midi_base, args.midi_channel, args.midi_velocity))
+                print("MIDI enabled. Select OpenController MIDI in your DAW. Press Ctrl+C to stop.", file=sys.stderr)
             conn = cleanup.enter_context(socket.create_connection((LOOPBACK, args.port), timeout=PAIR_TIMEOUT))
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             pointer_mode = args.pointer or args.emit_pointer

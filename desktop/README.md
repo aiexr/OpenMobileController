@@ -33,11 +33,13 @@ python3 desktop/open_controller_gui.py
 ```
 
 1. Plug in and unlock your iPhone, then open OpenController on it.
-2. Enter the phone's six-digit code. Choose **Test Input** to check the connection
-   without sending keys, or **Enable Keyboard** to use it in a game.
-3. When it says **Keyboard on**, switch to your game. OpenController sends to
-   the foreground app. Use **Stop** or unplug to end the session and release
-   anything the app was holding.
+2. Select **Keyboard**, **Trackpad**, **Tablet**, or **MIDI**. Choose the
+   matching phone mode for Trackpad or Tablet; MIDI uses a button layout on
+   the phone. These three new outputs are Mac previews.
+3. Enter the phone's six-digit code. Choose **Test Input** to check the
+   connection without sending input, or **Enable** to use the selected mode.
+   MIDI appears in your DAW as **OpenController MIDI** while enabled.
+4. Use **Stop** or unplug to release any input OpenController was holding.
 
 The desktop app starts and stops `iproxy` automatically if installed. On macOS,
 `brew install libusbmuxd` installs it. If you've started `iproxy` yourself on
@@ -45,7 +47,7 @@ port 47823, select **Use existing USB helper**. Windows and Linux need a working
 local `iproxy` setup or manual forwarding. The app won't install drivers, change
 permissions on its own, or listen on your network.
 
-On Mac, choose **Allow Keyboard Control…** if macOS blocks keyboard output,
+On Mac, choose **Allow Input Control…** if macOS blocks keyboard output,
 then enable the app (or its Python launcher when running from source) in
 **System Settings → Privacy & Security → Accessibility**. Test Input does
 not need that permission. Windows games may ignore software-generated input.
@@ -73,3 +75,22 @@ The manually triggered **OpenController desktop builds** workflow packages
 unsigned executables for macOS (Apple silicon), Windows (x64), and Ubuntu 22.04
 Linux (x64), plus the portable archives. Its native builds are not installers
 and do not establish compatibility with all OS versions or architectures.
+
+### MIDI output on macOS
+
+```sh
+python3 desktop/open_controller.py --emit-midi
+```
+
+Connect the iPhone by USB using the existing forwarding step, start the
+receiver, then select **OpenController MIDI** in FL Studio's MIDI input
+settings. Use an existing phone layout with keyboard pad bindings. This mode
+creates a temporary CoreMIDI source and sends MIDI instead of desktop keys; no
+keyboard accessibility access is needed.
+
+Pads map through consecutive MIDI note numbers in physical order: Q–P, A–L,
+Z–M, then Space. Q defaults to note number 48 on channel 1 at velocity 100.
+Set `--midi-base`, `--midi-channel`, or `--midi-velocity` to change those
+values. Releasing a pad, receiving release-all, or losing the connection
+releases the associated notes. No MIDI faders, knobs, or external hardware are
+required or emulated by this mode.
