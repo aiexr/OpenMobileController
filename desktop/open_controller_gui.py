@@ -14,9 +14,10 @@ from threading import Event, Lock
 import time
 
 from open_controller import (
-    DEFAULT_PORT, LOOPBACK, MIDI_PAD_OFFSETS, PAIR_TOKEN, InputAccessError, PointerModeMismatch, ProtocolError,
+    DEFAULT_MIDI_SETTINGS, DEFAULT_PORT, LOOPBACK, MIDI_BASE_MAX, MIDI_PAD_OFFSETS, PAIR_TOKEN,
+    CoreMIDIError, InputAccessError, PointerModeMismatch, ProtocolError,
     live_keyboard, mac_input_access_status, mac_midi, mac_pointer, request_mac_keyboard_access,
-    run_pointer_session, run_session,
+    run_pointer_session, run_session, validate_midi_settings,
 )
 
 
@@ -35,6 +36,8 @@ def session_status_after(session: DesktopSession, error: Exception | None) -> st
         return "Disconnected."
     if isinstance(error, InputAccessError):
         return "Live input needs Accessibility permission. Choose Allow Input Control, or use Test Input without permission."
+    if isinstance(error, CoreMIDIError):
+        return f"{error} Use Preview MIDI to test the phone connection without sending notes."
     if session.paired.is_set() and isinstance(error, PointerModeMismatch):
         return "Pointer modes do not match. Select the same Trackpad or Tablet mode on your Mac and iPhone, then reconnect."
     if not session.paired.is_set() and (
@@ -132,10 +135,16 @@ def connect(port: int, proxy, cancel: Event) -> socket.socket:
 
 
 class DesktopSession:
-    def __init__(self, *, live: bool, manual: bool, mode: str = "keyboard"):
+    def __init__(
+        self, *, live: bool, manual: bool, mode: str = "keyboard",
+        midi_settings: tuple[int, int, int] = DEFAULT_MIDI_SETTINGS,
+    ):
         if mode not in ("keyboard", "trackpad", "tablet", "midi"):
             raise ValueError("Unsupported output mode.")
+        if mode == "midi":
+            validate_midi_settings(*midi_settings)
         self.mode = mode
+        self.midi_settings = midi_settings
         self.live = live
         self.manual = manual
         self.cancel = Event()
@@ -146,13 +155,17 @@ class DesktopSession:
         self._last: tuple[str, bool] | None = None
         self._pointer: str | None = None
 
-    def last_edge(self) -> tuple[str, bool] | None:
+    def last_input_status(self) -> str | None:
         with self._lock:
-            return self._last
-
-    def last_pointer(self) -> str | None:
-        with self._lock:
-            return self._pointer
+            edge, pointer = self._last, self._pointer
+        if edge is None:
+            return pointer
+        key, down = edge
+        if self.mode == "midi":
+            note = self.midi_settings[0] + MIDI_PAD_OFFSETS[key]
+            kind = "Live MIDI" if self.live else "MIDI preview"
+            return f"{kind}: note {note} {'on' if down else 'off'}"
+        return f"{key.removeprefix('Key')} {'pressed' if down else 'released'}"
 
     def stop(self) -> None:
         self.cancel.set()
@@ -173,7 +186,7 @@ class DesktopSession:
             if self.live and self.mode == "keyboard":
                 emit = cleanup.enter_context(live_keyboard())
             elif self.live and self.mode == "midi":
-                emit = cleanup.enter_context(mac_midi(48, 1, 100))
+                emit = cleanup.enter_context(mac_midi(*self.midi_settings))
             port, proxy = cleanup.enter_context(usb_route(self.cancel, manual=self.manual))
             conn = cleanup.enter_context(connect(port, proxy, self.cancel))
             with self._lock:
@@ -260,6 +273,7 @@ def main() -> int:
     if host == "Darwin":
         modes |= {"Trackpad": "trackpad", "Tablet": "tablet", "MIDI": "midi"}
     mode = tk.StringVar(value="Keyboard")
+    midi_values = tuple(tk.StringVar(value=str(value)) for value in DEFAULT_MIDI_SETTINGS) if host == "Darwin" else ()
     session: DesktopSession | None = None
     future = None
     closing = False
@@ -297,15 +311,28 @@ def main() -> int:
             status.set("Enter the six-digit code from your iPhone.")
             entry.focus_set()
             return
-        session = DesktopSession(live=live, manual=manual.get(), mode=modes[mode.get()])
+        output_mode = modes[mode.get()]
+        midi_settings = DEFAULT_MIDI_SETTINGS
+        if output_mode == "midi":
+            try:
+                base, channel, velocity = (int(value.get()) for value in midi_values)
+            except ValueError:
+                status.set("Enter whole numbers for MIDI base, channel and velocity.")
+                return
+            midi_settings = base, channel, velocity
+        try:
+            session = DesktopSession(live=live, manual=manual.get(), mode=output_mode, midi_settings=midi_settings)
+        except ValueError as exc:
+            status.set(str(exc))
+            return
         mode_picker.state(["disabled"])
-        for widget in (test_button, play_button, entry, advanced):
+        for widget in (test_button, play_button, entry, advanced, *midi_entries):
             widget.state(["disabled"])
         if permission_button:
             permission_button.state(["disabled"])
         stop_button.state(["!disabled"])
         last.set("No input yet")
-        status.set("Connecting to iPhone…")
+        status.set("Starting CoreMIDI and connecting to iPhone…" if live and output_mode == "midi" else "Connecting to iPhone…")
         future = executor.submit(session.run, token)
 
     def stop() -> None:
@@ -325,14 +352,9 @@ def main() -> int:
     def refresh() -> None:
         nonlocal session, future
         if session is not None and future is not None:
-            edge = session.last_edge()
-            pointer_status = session.last_pointer()
-            if pointer_status:
-                last.set(pointer_status)
-            elif edge:
-                key, down = edge
-                name = f"MIDI note {48 + MIDI_PAD_OFFSETS[key]}" if session.mode == "midi" else key.removeprefix("Key")
-                last.set(f"{name} {'pressed' if down else 'released'}")
+            input_status = session.last_input_status()
+            if input_status:
+                last.set(input_status)
             if future.done():
                 error = future.exception()
                 reason = session_status_after(session, error)
@@ -346,9 +368,14 @@ def main() -> int:
                     "keyboard": "Keyboard on. Switch to your game.",
                     "trackpad": "Trackpad on. Move a finger on your phone.",
                     "tablet": "Tablet on. Touch to point and draw.",
-                    "midi": "MIDI on. Enable OpenController MIDI in your DAW.",
+                    "midi": "Live MIDI on. Enable OpenController MIDI in your DAW.",
                 }
-                status.set(ready[session.mode] if session.live else "Connected for testing. No input will be sent.")
+                if session.live:
+                    status.set(ready[session.mode])
+                elif session.mode == "midi":
+                    status.set("MIDI preview connected. No notes are sent.")
+                else:
+                    status.set("Connected for testing. No input will be sent.")
             elif session.usb_connected.is_set() and not session.cancel.is_set():
                 status.set("USB helper connected. Waiting for the iPhone…")
         if closing and future is None:
@@ -370,6 +397,17 @@ def main() -> int:
     mode_picker.grid(sticky="w", pady=(3, 10))
     mode_help = tk.StringVar()
     ttk.Label(frame, textvariable=mode_help, wraplength=400).grid(sticky="w", pady=(0, 8))
+    midi_options = None
+    midi_entries = []
+    if host == "Darwin":
+        midi_options = ttk.Frame(frame)
+        midi_options.grid(sticky="w", pady=(0, 10))
+        labels = (f"Base note (0–{MIDI_BASE_MAX})", "Channel (1–16)", "Velocity (1–127)")
+        for column, (label, value) in enumerate(zip(labels, midi_values)):
+            ttk.Label(midi_options, text=label).grid(row=0, column=column, sticky="w", padx=(0, 12))
+            midi_entry = ttk.Entry(midi_options, textvariable=value, width=8)
+            midi_entry.grid(row=1, column=column, sticky="w", pady=(3, 0))
+            midi_entries.append(midi_entry)
     ttk.Label(frame, text="Pairing code").grid(sticky="w")
     entry = ttk.Entry(frame, textvariable=code, width=14, show="•")
     entry.grid(sticky="w", pady=(3, 10))
@@ -398,15 +436,24 @@ def main() -> int:
 
     def update_mode(_event=None) -> None:
         chosen = mode.get()
+        is_midi = chosen == "MIDI"
+        test_button.configure(text="Preview MIDI" if is_midi else "Test Input")
         play_button.configure(text=f"Enable {chosen}")
         mode_help.set({
             "Keyboard": "On the phone, choose a pad or arcade layout.",
             "Trackpad": "Choose Trackpad on the phone. One finger moves, two scroll.",
             "Tablet": "Choose Tablet on the phone. The touch surface maps to your main display.",
-            "MIDI": "Choose a pad layout on the phone, then select OpenController MIDI in your DAW.",
+            "MIDI": "Choose a pad layout on the phone. Preview MIDI shows notes without sending them. Enable MIDI opens the OpenController MIDI source for your DAW.",
         }[chosen])
+        if midi_options is not None:
+            if is_midi:
+                midi_options.grid()
+                for widget in midi_entries:
+                    widget.state(["!disabled"])
+            else:
+                midi_options.grid_remove()
         if permission_button:
-            permission_button.state(["disabled" if chosen == "MIDI" else "!disabled"])
+            permission_button.state(["disabled" if is_midi else "!disabled"])
 
     mode_picker.bind("<<ComboboxSelected>>", update_mode)
     idle()

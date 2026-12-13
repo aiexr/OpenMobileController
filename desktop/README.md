@@ -1,6 +1,6 @@
 # Desktop receiver
 
-Python 3.10 or newer. This is a single-session CLI for the USB prototype, not a GUI or a system driver. Dry run works without generating any OS keyboard events.
+Python 3.10 or newer. OpenController has a single-session CLI and a desktop app for the USB prototype, not a system driver. CLI dry run works without generating any OS keyboard events.
 
 1. Plug in and unlock your iPhone, trust your own computer if prompted, and open OpenController on the phone.
 2. If `iproxy` is already installed, run `iproxy 47823:47823` in one terminal (argument syntax can vary by version; check its help). Keep the local proxy bound to 127.0.0.1. Select the iPhone by device ID if more than one is attached. The receiver does not install or start the proxy.
@@ -33,14 +33,12 @@ python3 desktop/open_controller_gui.py
 ```
 
 1. Plug in and unlock your iPhone, then open OpenController on it.
-2. Select **Keyboard**, **Trackpad**, **Tablet**, or **MIDI**. Choose the
-   matching phone mode for Trackpad or Tablet; MIDI uses a button layout on
-   the phone. These three new outputs are Mac previews.
-3. Enter the phone's six-digit code. Choose **Test Input** to check the
-   connection without sending input, or **Enable** to use the selected mode.
-   Trackpad and Tablet must match the mode selected on the phone; a mismatch
-   can reject pairing. MIDI appears in your DAW as **OpenController MIDI**
-   while enabled.
+2. Select **Keyboard**, **Trackpad**, **Tablet**, or **MIDI**. Trackpad,
+   Tablet, and MIDI are available on Mac. Choose the matching phone mode
+   for Trackpad or Tablet; MIDI uses a button layout on the phone.
+3. Enter the phone's six-digit code. Choose **Test Input** (called
+   **Preview MIDI** in MIDI mode) to check the connection without sending
+   input, or **Enable** to send live input in the selected mode.
 4. Use **Stop** or unplug to release any input OpenController was holding.
 
 The desktop app starts and stops `iproxy` automatically if installed. On macOS,
@@ -99,11 +97,46 @@ creates a temporary CoreMIDI source and sends MIDI instead of desktop keys; no
 keyboard accessibility access is needed.
 
 Pads map through consecutive MIDI note numbers in physical order: Q–P, A–L,
-Z–M, then Space. Q defaults to note number 48 on channel 1 at velocity 100.
-Set `--midi-base`, `--midi-channel`, or `--midi-velocity` to change those
-values. Releasing a pad, receiving release-all, or losing the connection
-releases the associated notes. No MIDI faders, knobs, or external hardware are
-required or emulated by this mode.
+Z–M, then Space. Set **Base note** (Q, 0–101), **Channel** (1–16), and
+**Velocity** (note-on, 1–127) before starting a session. Defaults are 48, 1,
+and 100. Use `--midi-base`, `--midi-channel`, and `--midi-velocity` in the CLI.
+In the app, **Preview MIDI** shows mapped note numbers and on/off state
+without opening a CoreMIDI source or sending notes. **Enable MIDI** opens
+the live source **OpenController MIDI** for the duration of the session.
+Releasing a pad, receiving release-all, stopping, or losing the connection
+releases held notes. No MIDI faders, knobs, or external hardware are required
+or emulated by this mode.
+
+To check CoreMIDI from the current process without a phone, pairing code, or
+notes:
+
+```sh
+python3 desktop/open_controller.py --check-midi
+```
+
+This briefly creates and removes the virtual source. Success only confirms
+that CoreMIDI opened and removed it, not that a DAW can receive notes. Failures
+identify the operation and report the OSStatus when available. `-10833` means
+the process could not connect to the MIDI service; retry from a regular
+Terminal in your logged-in Mac desktop session. Accessibility permission is
+not needed for MIDI. Neither mode configures IAC or other system MIDI routes.
+
+#### One-bar FL Studio verification (manual)
+
+1. Use an empty, unsaved pattern and an instrument channel. Start a live
+   **Enable MIDI** session with a phone pad layout. In FL Studio's MIDI
+   settings, select **OpenController MIDI** under **Input** and enable it.
+2. Set **Global Snap** to **None**. Record **Notes** into the Piano roll with
+   step-sequencer recording disabled.
+3. Within one bar, play eight quick, separate taps on one pad, then press
+   two different pads together and release both for a two-note chord.
+   Stop recording and inspect the Piano roll: expect eight distinct short
+   notes and two overlapping chord notes at the mapped pitches. Verify the
+   releases produce note offs: notes should end, not extend through the rest
+   of the pattern or stay held.
+4. Outside the take, hold a pad and use **Stop** or disconnect the phone.
+   Verify the held note stops and the source is removed. Discard the unsaved
+   pattern. Preview and the CLI readiness check do not replace this live test.
 
 ### Windows and Linux native GUI downloads
 

@@ -56,7 +56,53 @@ class DesktopSessionTests(TestCase):
         ):
             session.run("012345")
         self.assertTrue(session.paired.is_set())
-        self.assertEqual(session.last_edge(), ("KeyD", True))
+        self.assertEqual(session.last_input_status(), "D pressed")
+
+    def test_midi_preview_does_not_open_source_and_uses_selected_base(self):
+        session = gui.DesktopSession(live=False, manual=True, mode="midi", midi_settings=(43, 5, 70))
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.recv.side_effect = [b"OK\nD Space\n", b""]
+        with (
+            mock.patch.object(gui, "mac_midi", side_effect=AssertionError("preview must not open CoreMIDI")),
+            mock.patch.object(gui, "connect", return_value=conn),
+        ):
+            session.run("012345")
+        conn.sendall.assert_called_once_with(b"OC1 012345\n")
+        self.assertEqual(session.last_input_status(), "MIDI preview: note 69 off")
+
+    def test_live_midi_uses_selected_settings_and_releases_on_disconnect(self):
+        session = gui.DesktopSession(live=True, manual=True, mode="midi", midi_settings=(101, 16, 1))
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.recv.side_effect = [b"OK\nD Space\n", b""]
+        source = mock.MagicMock()
+        emit = source.__enter__.return_value
+        with (
+            mock.patch.object(gui, "mac_midi", return_value=source) as midi,
+            mock.patch.object(gui, "connect", return_value=conn),
+        ):
+            session.run("012345")
+        midi.assert_called_once_with(101, 16, 1)
+        self.assertEqual(emit.call_args_list, [mock.call("Space", True), mock.call("Space", False)])
+        self.assertEqual(session.last_input_status(), "Live MIDI: note 127 off")
+
+    def test_midi_settings_are_validated_even_in_preview(self):
+        with self.assertRaisesRegex(ValueError, "base must be 0–101"):
+            gui.DesktopSession(live=False, manual=True, mode="midi", midi_settings=(102, 1, 100))
+
+    def test_live_midi_initialization_failure_is_not_a_pairing_or_permission_error(self):
+        session = gui.DesktopSession(live=True, manual=True, mode="midi")
+        error = gui.CoreMIDIError("CoreMIDI initialization (client creation) failed (OSStatus -10833).")
+        with (
+            mock.patch.object(gui, "mac_midi", side_effect=error),
+            mock.patch.object(gui, "connect", side_effect=AssertionError("should not connect after MIDI failure")),
+        ):
+            with self.assertRaises(gui.CoreMIDIError) as caught:
+                session.run("012345")
+        message = gui.session_status_after(session, caught.exception)
+        for text in ("CoreMIDI", "-10833", "Preview MIDI"):
+            self.assertIn(text, message)
 
     def test_live_stop_prevents_new_down_and_releases_held_chord(self):
         session = gui.DesktopSession(live=True, manual=True)
@@ -146,7 +192,7 @@ class DesktopSessionTests(TestCase):
             session.run("012345")
         conn.sendall.assert_called_once_with(b"OC1 012345\n")
         self.assertTrue(session.paired.is_set())
-        self.assertEqual(session.last_edge(), ("KeyA", False))
+        self.assertEqual(session.last_input_status(), "A released")
         self.assertIn("iPhone disconnected", gui.session_status_after(session, None))
         self.assertIn("stopped responding", gui.session_status_after(session, TimeoutError()))
 
