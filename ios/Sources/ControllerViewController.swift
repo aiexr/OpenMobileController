@@ -4,10 +4,11 @@ final class ControllerViewController: UIViewController {
     private let transport = ControllerTransport()
     private let surface = PadSurface()
     private let pointer = PointerSurface(frame: .zero)
+    private let gamepad = GamepadSurface(frame: .zero)
     private let status = UILabel()
     private let codeButton = UIButton(type: .system)
     private let picker = UIButton(type: .system)
-    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet"]
+    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet", "Gamepad"]
     private var selectedLayout = 0
     private let slideButton = UIButton(type: .system)
     private let showHeader = UIButton(type: .system)
@@ -106,6 +107,8 @@ final class ControllerViewController: UIViewController {
         view.addSubview(surface)
         pointer.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(pointer)
+        gamepad.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(gamepad)
         view.addSubview(showHeader)
 
         let safe = view.safeAreaLayoutGuide
@@ -132,7 +135,11 @@ final class ControllerViewController: UIViewController {
             pointer.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
             pointer.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
             pointer.topAnchor.constraint(equalTo: surface.topAnchor),
-            pointer.bottomAnchor.constraint(equalTo: surface.bottomAnchor)
+            pointer.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
+            gamepad.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            gamepad.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            gamepad.topAnchor.constraint(equalTo: surface.topAnchor),
+            gamepad.bottomAnchor.constraint(equalTo: surface.bottomAnchor)
         ])
 
         surface.onTap = { [weak self] in self?.requestTapFeedback() }
@@ -152,9 +159,12 @@ final class ControllerViewController: UIViewController {
             self?.invalidateTapFeedback()
         }
         pointer.onFrame = { [weak self] frame in self?.transport.pointerFrame(frame) }
+        gamepad.onFrame = { [weak self] frame in self?.transport.gamepadFrame(frame) }
+        gamepad.onTap = { [weak self] in self?.requestTapFeedback() }
         transport.onStatus = { [weak self] message, connected in
             guard let self else { return }
             self.pointer.connected = connected
+            self.gamepad.connected = connected && self.transport.mode == .gamepad
             self.status.text = message
             self.status.textColor = message == "USB listener unavailable. Reopen the app." ? .systemRed :
                 connected ? self.view.tintColor : .secondaryLabel
@@ -196,6 +206,7 @@ final class ControllerViewController: UIViewController {
         isHeaderCollapsed = collapsed
         surface.clear(emit: false)
         pointer.clear(emit: false)
+        gamepad.clear(emit: true)
         transport.releaseAll()
         invalidateTapFeedback()
         view.layoutIfNeeded()
@@ -257,6 +268,7 @@ final class ControllerViewController: UIViewController {
         transport.stop()
         surface.clear(emit: false)
         pointer.clear(emit: false)
+        gamepad.clear(emit: false)
     }
 
     private func updateLayoutMenu() {
@@ -389,13 +401,23 @@ final class ControllerViewController: UIViewController {
         if selectedLayout != index { invalidateTapFeedback() }
         selectedLayout = index
         updateLayoutMenu()
-        let mode: PointerMode = index == 5 ? .trackpad : index == 6 ? .tablet : .keyboard
-        if mode != pointer.mode {
+        let mode: PointerMode
+        switch index {
+        case 5: mode = .trackpad
+        case 6: mode = .tablet
+        case 7: mode = .gamepad
+        default: mode = .keyboard
+        }
+        let isPointer = mode == .trackpad || mode == .tablet
+        if mode != transport.mode {
             surface.clear(emit: false)
-            pointer.mode = mode
+            gamepad.clear(emit: false)
+            let pointerMode: PointerMode = isPointer ? mode : .keyboard
+            if pointer.mode != pointerMode { pointer.mode = pointerMode }
             transport.selectMode(mode)
         }
-        pointer.isHidden = mode == .keyboard
+        pointer.isHidden = !isPointer
+        gamepad.isHidden = mode != .gamepad
         surface.isHidden = mode != .keyboard
         slideButton.isHidden = mode != .keyboard
         guard mode == .keyboard else { return }

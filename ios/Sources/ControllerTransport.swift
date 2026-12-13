@@ -11,7 +11,7 @@ final class ControllerTransport {
     let code = ControllerTransport.makeCode()
     private(set) var connected = false
     var onStatus: ((String, Bool) -> Void)?
-    private var mode: PointerMode = .keyboard
+    private(set) var mode: PointerMode = .keyboard
     private var listener: NWListener?
     private var peer: NWConnection?
     private var drainingPeer: NWConnection?
@@ -93,7 +93,12 @@ final class ControllerTransport {
     }
 
     private var waitingMessage: String {
-        mode == .keyboard ? "Waiting for USB companion" : "Connect desktop in " + (mode == .trackpad ? "Trackpad" : "Tablet") + " mode"
+        switch mode {
+        case .keyboard: return "Waiting for USB companion"
+        case .trackpad: return "Connect desktop in Trackpad mode"
+        case .tablet: return "Connect desktop in Tablet mode"
+        case .gamepad: return "Connect desktop in Gamepad mode"
+        }
     }
 
     private func finishPeer() {
@@ -101,8 +106,8 @@ final class ControllerTransport {
         let needsRelease = connected
         clearPeer()
         if needsRelease, let previous {
-            // Best effort. The receiver also releases all currently held keys
-            // on EOF, timeout and protocol failure.
+            // Best effort. The receiver also neutralizes input on EOF,
+            // timeout and protocol failure.
             drainingPeer = previous
             let close = { [weak self, weak previous] in
                 guard let previous, self?.drainingPeer === previous else { return }
@@ -117,7 +122,12 @@ final class ControllerTransport {
     }
 
     private func supportsButton(_ key: String) -> Bool {
-        (key == "MouseL" || key == "MouseR") == (mode != .keyboard)
+        let mouse = key == "MouseL" || key == "MouseR"
+        switch mode {
+        case .keyboard: return !mouse
+        case .trackpad, .tablet: return mouse
+        case .gamepad: return false
+        }
     }
 
     func down(_ key: String) { if supportsButton(key) { emit("D \(key)\n") } }
@@ -130,7 +140,14 @@ final class ControllerTransport {
         default: break
         }
     }
-    func releaseAll() { emit("R\n") }
+
+    func gamepadFrame(_ frame: GamepadFrame) {
+        if mode == .gamepad { emit(frame.wire) }
+    }
+
+    // OC1/OC2 use R as an in-session reset. In OCG it ends the session;
+    // the gamepad surface resets in place with individual neutral frames.
+    func releaseAll() { if mode != .gamepad { emit("R\n") } }
 
     private func accept(_ connection: NWConnection) {
         guard listener != nil, peer == nil, drainingPeer == nil, DispatchTime.now() >= retryAfter else {

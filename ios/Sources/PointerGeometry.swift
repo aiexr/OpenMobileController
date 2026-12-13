@@ -2,10 +2,56 @@ import Foundation
 import CoreGraphics
 
 enum PointerMode: Equatable {
-    case keyboard, trackpad, tablet
+    case keyboard, trackpad, tablet, gamepad
 
-    var protocolName: String { self == .keyboard ? "OC1" : "OC2" }
+    var protocolName: String {
+        switch self {
+        case .keyboard: return "OC1"
+        case .trackpad, .tablet: return "OC2"
+        case .gamepad: return "OCG"
+        }
+    }
+
     func greeting(code: String) -> String { "\(protocolName) \(code)\n" }
+}
+
+enum GamepadButton: String, CaseIterable {
+    case a = "A", b = "B", x = "X", y = "Y"
+    case lb = "LB", rb = "RB", lt = "LT", rt = "RT"
+    case back = "BACK", start = "START"
+    case up = "UP", down = "DOWN", left = "LEFT", right = "RIGHT"
+}
+
+enum GamepadStick: String, CaseIterable {
+    case left = "L", right = "R"
+}
+
+enum GamepadFrame: Equatable {
+    case button(GamepadButton, Bool)
+    case stick(GamepadStick, SIMD2<Int>)
+
+    static let axisLimit = 32767
+
+    var wire: String {
+        switch self {
+        case let .button(button, pressed):
+            return "B \(button.rawValue) \(pressed ? 1 : 0)\n"
+        case let .stick(stick, axes):
+            func clamp(_ value: Int) -> Int {
+                min(Self.axisLimit, max(-Self.axisLimit, value))
+            }
+            return "J \(stick.rawValue) \(clamp(axes.x)) \(clamp(axes.y))\n"
+        }
+    }
+
+    static func axes(from anchor: CGPoint, to point: CGPoint, radius: CGFloat) -> SIMD2<Int> {
+        let x = point.x - anchor.x
+        let y = point.y - anchor.y
+        guard x.isFinite, y.isFinite, radius.isFinite, radius > 0 else { return .zero }
+        let distance = max(radius, hypot(x, y))
+        let scale = CGFloat(axisLimit)
+        return SIMD2(Int((x / distance * scale).rounded()), Int((y / distance * scale).rounded()))
+    }
 }
 
 enum PointerFrame: Equatable {
