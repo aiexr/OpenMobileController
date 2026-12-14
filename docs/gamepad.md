@@ -2,7 +2,17 @@
 
 Select **Gamepad** in the iPhone layout menu. The landscape deck has ABXY, a four-button D-pad, two analog sticks, LB/RB, digital LT/RT, and Back/Start. Each finger owns the control it touches first. A stick starts centered at the finger's landing point and moves on both axes as you drag; lift to center it. Buttons stay held until you lift, even if you slide across another control. Use separate fingers to combine controls, including D-pad directions. Per-layout **Tap haptics** are optional.
 
-Use the existing trusted USB forwarding setup in the [desktop instructions](../desktop/README.md), with the proxy bound to IPv4 loopback and forwarded to port `47823` on the phone. Leave the app in the foreground. From the repository root, run:
+## Desktop app
+
+1. Connect the unlocked iPhone by USB, trust your computer if asked, and keep OpenController in the foreground.
+2. Open the [desktop app](../desktop/README.md#desktop-app). It starts `iproxy` if installed. If you already forward local port `47823` to the phone, check **Use existing USB helper**.
+3. Choose **Gamepad**, enter the six-digit code from the phone, and click **Test Input**. Press a button or move a stick to see it on your computer.
+
+Mac and Windows support preview only. On Linux, click **Stop**, re-enter the code, and click **Enable Gamepad** to play. The Linux package includes `evdev`; live output requires write access to `/dev/uinput`. Preview does not. None of the native packages require a separate Python installation.
+
+## Command line (optional)
+
+For the Python 3.10+ receiver, set up [USB forwarding](../desktop/README.md) from IPv4 loopback to port `47823` on the phone. Leave the app in the foreground. From the repository root, run:
 
 ```sh
 python3 desktop/open_controller_gamepad.py
@@ -10,7 +20,7 @@ python3 desktop/open_controller_gamepad.py
 
 Enter the six-digit code shown on the phone. Preview works on Linux, macOS, and Windows with Python 3.10 or newer. It prints only validated button and stick lines and does not create a virtual device. Use `--port` if your local USB forward uses a different port. Switching to a different mode or backgrounding the phone ends the session; run the matching companion again to reconnect. Touches held before pairing are not carried into the new session.
 
-## Optional Linux output
+### Live Linux output from the command line
 
 ```sh
 python3 desktop/open_controller_gamepad.py --emit-gamepad

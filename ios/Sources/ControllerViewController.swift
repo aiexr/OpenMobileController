@@ -259,7 +259,11 @@ final class ControllerViewController: UIViewController {
             let mode = transport.mode == .trackpad ? "Trackpad" : "Tablet"
             desktop = "In the Mac desktop app, choose \(mode), enter the code, then choose Test Input or Enable. The app uses iproxy for USB forwarding."
         case .gamepad:
-            desktop = "Forward USB port 47823 with iproxy. Run python3 desktop/open_controller_gamepad.py and enter the code. Live output (--emit-gamepad) is Linux only; Mac and Windows can preview."
+            desktop = """
+            In OpenController on your computer, choose Gamepad, enter the code below, then click Test Input. If the USB helper is missing, install iproxy on your computer.
+
+            Mac and Windows support preview only. On Linux, click Stop, re-enter the code, then click Enable Gamepad. This requires write access to /dev/uinput.
+            """
         }
         let message = "Unlock your device, plug it in by USB, and tap Trust if asked.\n\n\(desktop)\n\nPairing code: \(transport.code)"
         let alert = UIAlertController(title: "Connect Desktop", message: message, preferredStyle: .alert)

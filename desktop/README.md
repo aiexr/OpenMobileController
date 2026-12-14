@@ -109,8 +109,9 @@ stick position without creating a device or sending keys. macOS and Windows
 are preview-only.
 
 On Linux, **Stop** the preview, enter the current code and choose **Enable
-Gamepad** for a temporary generic virtual controller. This requires optional
-`evdev` in the running Python environment and existing `/dev/uinput` access.
+Gamepad** for a temporary generic virtual controller. Live output requires
+write access to `/dev/uinput`. The Linux package includes `evdev`; install it
+separately only if running from Python source or the portable Python archive.
 There is no keyboard fallback. Stop, closing the window, disconnects and
 session errors reset the controller and close it.
 

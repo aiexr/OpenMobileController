@@ -1,6 +1,6 @@
 # iOS controller
 
-OpenController sends button presses from an iPhone or iPad to the desktop companion. Choose a keyboard layout, Trackpad, or Tablet from the layout menu:
+OpenController sends button presses from an iPhone or iPad to the desktop companion. Choose a keyboard layout, Trackpad, Tablet, or Gamepad from the layout menu. The keyboard layouts use these keys:
 
 | Layout | Keys |
 | --- | --- |
@@ -32,7 +32,9 @@ Tap the left arrow or swipe the top bar left to hide it. Tap **Show controls** o
 
 1. Connect the unlocked device by USB and trust the computer if prompted.
 2. Keep the app in the foreground. If the status is **Paused** or **USB Error**, open the connection menu and choose **Connect** or **Retry** to listen on device loopback port `47823`.
-3. While **Waiting**, choose **Connect Desktop…** for setup instructions for the current layout. Follow the [desktop USB setup](../desktop/README.md), select the matching desktop mode, and enter the six-digit code shown on the phone. [Gamepad](../docs/gamepad.md) uses a separate desktop command; live gamepad output is Linux only. The code changes when the app session restarts. Input is sent only once the status shows **Connected**.
+3. While **Waiting**, choose **Connect Desktop…** for setup instructions for the current layout. In the [desktop app](../desktop/README.md#desktop-app), select the matching mode, enter the six-digit code shown on the phone, and click **Test Input**. The code changes when the app session restarts. Input is sent only once the status shows **Connected**.
+
+[Gamepad](../docs/gamepad.md) supports preview on Mac, Windows, and Linux. On Linux, click **Stop**, re-enter the code, and click **Enable Gamepad** to play. Live output requires write access to `/dev/uinput`.
 
 Choose **Disconnect** to release held input and stop listening. The listener stays paused when you leave and return to the app; choose **Connect** to listen again. Changing layouts does not pause listening, but switching desktop modes requires pairing the desktop again.
 
