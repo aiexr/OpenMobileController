@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 
 class SyntheticPhone:
-    def __init__(self, mode, protocol="OCA"):
+    def __init__(self, mode, protocol="OCA", *, reply=None):
+        self.reply = reply
         self.mode = mode
         self.protocol = protocol
         self.started = []
@@ -32,7 +33,8 @@ class SyntheticPhone:
     def sendall(self, request):
         assert request == f"{self.protocol} 024681\n".encode(), request
         self.started.append(request)
-        self.incoming.put(f"OK {self.mode}\n".encode() if self.protocol == "OCA" else b"OK\n")
+        default = f"OK {self.mode}\n".encode() if self.protocol == "OCA" else b"OK\n"
+        self.incoming.put(default if self.reply is None else self.reply)
 
     def recv(self, max_bytes):
         if not self.rest:
@@ -255,6 +257,66 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False):
         root.close()
         assert root.closed
 
+    launch_monitor(archive, host, flow, connect)
+
+
+def test_keyboard_retry(archive: Path, host: str):
+    rejected = SyntheticPhone("keyboard", reply=b"")
+    old = SyntheticPhone("keyboard", reply=b"OK\nD KeyJ\n")
+    keyboard = SyntheticPhone("keyboard", "OC1")
+    available = deque([rejected, old, keyboard])
+
+    def connect(address, *, timeout):
+        assert address == ("127.0.0.1", 47823) and timeout > 0
+        return available.popleft()
+
+    def flow(root):
+        masked = next(w for w in root.widgets if w.options.get("show") == "•")
+        masked.variable.set("024681")
+        root.find("Use existing USB helper").options["variable"].set(True)
+        test, retry = root.find("Test Input"), root.find("Test Keyboard")
+        play = root.find("Preview only")
+        assert not retry.visible and retry.disabled
+        retry.command()
+        assert len(available) == 3 and play.disabled
+        test.click()
+        root.until(lambda: not test.disabled)
+        assert retry.visible and retry.disabled
+        retry.command()  # The phone may still be refusing connections.
+        assert len(available) == 2 and rejected.started == [b"OCA 024681\n"]
+        root.find("Try without a phone").click()
+        root.until(lambda: root.has("No phone connected and no input sent"))
+        assert not retry.visible and retry.disabled
+        retry.command()  # A delayed callback must not re-arm the old offer.
+        assert len(available) == 2
+        test.click()
+        root.until(lambda: not retry.disabled)
+        assert old.started == [b"OCA 024681\n"] and not keyboard.started
+        assert retry.visible and not retry.disabled and root.has("select 4K")
+        assert root.has("No input yet") and play.disabled
+        assert masked.variable.get() == "024681"
+        retry.click()
+        retry.command()  # A duplicate click cannot open another connection.
+        root.until(lambda: root.has("Hold D"))
+        assert keyboard.started == [b"OC1 024681\n"] and not available
+        assert not retry.visible and retry.disabled and play.disabled
+        assert root.has("No input yet")
+        keyboard.incoming.put(b"D KeyD\n")
+        root.until(lambda: root.has("D pressed"))
+        keyboard.incoming.put(b"U KeyD\n")
+        root.until(lambda: root.has("D released"))
+        root.find("Set up Keyboard").click()
+        root.until(lambda: not test.disabled)
+        retry.command()
+        assert not test.disabled and root.find("Enable Keyboard") is play
+        assert root.has("Keyboard selected.") and masked.variable.get() == "024681"
+        root.close()
+        assert root.closed
+
+    launch_monitor(archive, host, flow, connect)
+
+
+def launch_monitor(archive, host, flow, connect):
     fake_tk = ModuleType("tkinter")
     fake_tk.Tk = lambda: Root(flow)
     fake_tk.TclError = RuntimeError
@@ -280,5 +342,6 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False):
 if __name__ == "__main__":
     for host in ("Linux", "Windows", "Darwin"):
         test_archive(Path(sys.argv[1]).resolve(), host)
+        test_keyboard_retry(Path(sys.argv[1]).resolve(), host)
     test_archive(Path(sys.argv[1]).resolve(), "Windows", use_trackpad=True)
     print("Packaged monitor: offline demo and Stop; synthetic USB mode discovery, input, layout switch, reconnect, and Stop passed.")

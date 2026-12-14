@@ -26,6 +26,10 @@ PHONE_MODE_LABELS = {"keyboard": "Keyboard", "trackpad": "Trackpad", "tablet": "
 AUTO_REPLIES = {f"OK {mode}".encode("ascii"): mode for mode in PHONE_MODE_LABELS}
 
 
+class DiscoveryUnavailable(ProtocolError):
+    """Follow iPhone closed or returned a legacy OK without a mode."""
+
+
 class Cancelled(Exception):
     """The user stopped the session."""
 
@@ -52,6 +56,10 @@ def session_status_after(session: DesktopSession, error: Exception | None) -> st
     if not session.paired.is_set() and (
         isinstance(error, ProtocolError) or (session.usb_connected.is_set() and isinstance(error, OSError))
     ):
+        if isinstance(error, DiscoveryUnavailable):
+            return "Check the code and unlock your device. For older apps, select 4K on the phone and click Test Keyboard, or choose the mode manually."
+        if session.keyboard_test:
+            return "Keyboard test failed. Check the six-digit code, USB cable and 4K layout. Select Keyboard manually to retry."
         if session.mode == "auto":
             return "Could not read the phone’s mode. Check the code and unlock the iPhone. With an older iPhone app, choose the mode manually."
         if session.mode == "gamepad":
@@ -151,9 +159,13 @@ class DesktopSession:
     def __init__(
         self, *, live: bool, manual: bool, mode: str = "keyboard",
         midi_settings: tuple[int, int, int] = DEFAULT_MIDI_SETTINGS,
+        keyboard_test: bool = False,
     ):
         if mode not in ("auto", "keyboard", "trackpad", "tablet", "midi", "gamepad"):
             raise ValueError("Unsupported output mode.")
+        if keyboard_test and (mode != "auto" or live):
+            raise ValueError("The compatibility test is preview only.")
+        self.keyboard_test = keyboard_test
         if mode == "auto" and live:
             raise ValueError("Choose a specific mode before enabling live input.")
         if mode == "gamepad" and live and platform.system() != "Linux":
@@ -187,10 +199,24 @@ class DesktopSession:
         # mode probes or access to any live output backend.
         reader = gamepad.Lines(conn, interrupted=self.cancel.is_set)
         conn.settimeout(PAIR_TIMEOUT)
-        conn.sendall(f"OCA {token}\n".encode("ascii"))
-        mode = AUTO_REPLIES.get(reader.read(PAIR_TIMEOUT))
-        if mode is None:
-            raise ProtocolError("Phone mode discovery was not accepted.")
+        if self.keyboard_test:
+            # A separate user-initiated test for older builds. Never accept
+            # a bare OK on the discovery stream or reuse its buffered frames.
+            conn.sendall(f"OC1 {token}\n".encode("ascii"))
+            if reader.read(PAIR_TIMEOUT) != b"OK":
+                raise ProtocolError("Keyboard test was not accepted.")
+            mode = "keyboard"
+        else:
+            try:
+                conn.sendall(f"OCA {token}\n".encode("ascii"))
+                reply = reader.read(PAIR_TIMEOUT)
+            except ConnectionError as exc:
+                raise DiscoveryUnavailable("Phone closed before mode discovery.") from exc
+            if reply in (None, b"OK"):
+                raise DiscoveryUnavailable("No phone mode supplied.")
+            mode = AUTO_REPLIES.get(reply)
+            if mode is None:
+                raise ProtocolError("Phone mode discovery was not accepted.")
         with self._lock:
             if self.cancel.is_set():
                 raise Cancelled
@@ -407,6 +433,7 @@ def main() -> int:
     closing = False
     demo: object | None = None
     pending_output: str | None = None
+    retry_offer: object | None = None
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="opencontroller-usb")
 
     def refresh_access() -> None:
@@ -434,9 +461,30 @@ def main() -> int:
         update_mode()
         refresh_access()
 
-    def start(live: bool) -> None:
+    def hide_retry() -> None:
+        nonlocal retry_offer
+        retry_offer = None
+        retry_button.state(["disabled"])
+        retry_button.grid_remove()
+
+    def offer_keyboard_test() -> None:
+        nonlocal retry_offer
+        marker = retry_offer = object()
+        retry_button.grid()
+
+        def ready() -> None:
+            if retry_offer is marker and not closing:
+                retry_button.state(["!disabled"])
+
+        # ControllerTransport declines new connections for one second after
+        # a rejected greeting. Do not reconnect; only unlock the button.
+        root.after(1100, ready)
+
+    def start(live: bool, *, keyboard_test: bool = False) -> None:
         nonlocal session, future
-        if demo is not None or future is not None:
+        if closing or demo is not None or future is not None:
+            return
+        if keyboard_test and (retry_button.instate(["disabled"]) or mode.get() != "Follow iPhone"):
             return
         token = code.get().strip()
         if not PAIR_TOKEN.fullmatch(token):
@@ -453,10 +501,14 @@ def main() -> int:
                 return
             midi_settings = base, channel, velocity
         try:
-            session = DesktopSession(live=live, manual=manual.get(), mode=output_mode, midi_settings=midi_settings)
+            session = DesktopSession(
+                live=live, manual=manual.get(), mode=output_mode,
+                midi_settings=midi_settings, keyboard_test=keyboard_test,
+            )
         except ValueError as exc:
             status.set(str(exc))
             return
+        hide_retry()
         mode_picker.state(["disabled"])
         for widget in (test_button, play_button, entry, advanced, demo_button, *midi_entries):
             widget.state(["disabled"])
@@ -476,6 +528,7 @@ def main() -> int:
         except (ValueError, ProtocolError):
             status.set("Offline demo couldn't load. No USB connection was attempted.")
             return
+        hide_retry()
         marker = demo = object()
         for widget in (test_button, play_button, entry, advanced, demo_button, mode_picker, *midi_entries):
             widget.state(["disabled"])
@@ -571,8 +624,11 @@ def main() -> int:
                 else:
                     status.set(reason + (" Choose Test Input to reconnect." if can_retest else ""))
                 pending_output = None
+                offer_retry = isinstance(error, DiscoveryUnavailable) and not session.cancel.is_set()
                 session, future = None, None
                 idle()
+                if offer_retry and not closing:
+                    offer_keyboard_test()
             elif session.paired.is_set() and not session.cancel.is_set():
                 ready = {
                     "keyboard": "Keyboard on. Switch to your game.",
@@ -591,6 +647,8 @@ def main() -> int:
                             "Gamepad": "Live Gamepad needs Linux.",
                         }.get(label, "Live output isn't available on this computer.")
                         status.set(f"{label} detected. Preview only. {requirement}")
+                    elif session.keyboard_test and not input_status:
+                        status.set("Keyboard test connected. Hold D on the 4K layout, then release. Live input stays off.")
                     elif not input_status:
                         status.set(f"{label} detected. Try a control on your device. No input is sent to other apps.")
                     else:
@@ -654,6 +712,8 @@ def main() -> int:
     preview_actions.grid(sticky="w", pady=(8, 0))
     demo_button = ttk.Button(preview_actions, text="Try without a phone", command=start_demo)
     demo_button.grid(row=0, column=0)
+    retry_button = ttk.Button(preview_actions, text="Test Keyboard", command=lambda: start(False, keyboard_test=True))
+    retry_button.grid(row=0, column=1, padx=(8, 0))
     setup_button = ttk.Button(preview_actions, command=prepare_output)
     setup_button.grid(row=0, column=1, padx=(8, 0))
 
@@ -671,6 +731,7 @@ def main() -> int:
         permission_button.grid(sticky="w", pady=(6, 0))
 
     def update_mode(_event=None) -> None:
+        hide_retry()
         if _event is not None:
             status.set("Not connected" if manual.get() or find_proxy() else usb_setup_hint(host))
             last.set("No input yet")

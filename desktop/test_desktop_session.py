@@ -114,6 +114,51 @@ class DesktopSessionTests(TestCase):
                 self.assertIsNone(session.last_input_status())
                 self.assertIn("choose the mode manually", gui.session_status_after(session, caught.exception))
 
+    def test_legacy_hint_only_on_missing_mode_or_disconnect(self):
+        for reply in (b"", b"OK\nD KeyD\n", ConnectionResetError(), b"OK fake\n", b"OK track"):
+            with self.subTest(reply=reply):
+                session = gui.DesktopSession(live=False, manual=True, mode="auto")
+                conn = mock.MagicMock()
+                conn.__enter__.return_value = conn
+                conn.recv.side_effect = [reply, b""]
+                with mock.patch.object(gui, "connect", return_value=conn) as connect:
+                    with self.assertRaises(gui.ProtocolError) as caught:
+                        session.run("012345")
+                connect.assert_called_once()
+                conn.sendall.assert_called_once_with(b"OCA 012345\n")
+                self.assertFalse(session.paired.is_set())
+                self.assertIsNone(session.last_input_status())
+                hint = gui.session_status_after(session, caught.exception)
+                self.assertEqual("Test Keyboard" in hint, reply not in (b"OK fake\n", b"OK track"))
+                self.assertNotIn("012345", hint)
+
+    def test_compatibility_test_is_preview_only_and_requires_explicit_keyboard_ack(self):
+        for mode, live in (("auto", True), ("keyboard", False), ("trackpad", True)):
+            with self.assertRaisesRegex(ValueError, "preview only"):
+                gui.DesktopSession(live=live, manual=True, mode=mode, keyboard_test=True)
+        for reply in (b"OK keyboard\nD KeyD\n", b"", b"OK\nD KeyD\nU KeyD\n"):
+            with self.subTest(reply=reply):
+                session = gui.DesktopSession(live=False, manual=True, mode="auto", keyboard_test=True)
+                conn = mock.MagicMock()
+                conn.__enter__.return_value = conn
+                conn.recv.side_effect = [reply, b""]
+                with (
+                    mock.patch.object(gui, "live_keyboard", side_effect=AssertionError),
+                    mock.patch.object(gui, "connect", return_value=conn) as connect,
+                ):
+                    if reply.startswith(b"OK\n"):
+                        session.run("012345")
+                        self.assertEqual(session.last_input_status(), "D released")
+                        self.assertEqual(session.detected_mode, "keyboard")
+                    else:
+                        with self.assertRaises(gui.ProtocolError) as caught:
+                            session.run("012345")
+                        self.assertIn("Keyboard test failed", gui.session_status_after(session, caught.exception))
+                        self.assertFalse(session.paired.is_set())
+                        self.assertIsNone(session.last_input_status())
+                connect.assert_called_once()
+                conn.sendall.assert_called_once_with(b"OC1 012345\n")
+
     def test_follow_phone_cancelled_before_ack_cannot_mark_paired_or_report_input(self):
         session = gui.DesktopSession(live=False, manual=True, mode="auto")
         conn = mock.MagicMock()
