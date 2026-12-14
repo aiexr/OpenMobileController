@@ -82,6 +82,47 @@ enum PointerGeometryTests {
         precondition(PointerFrame.tabletPosition(point(200, 60), in: inset) == .absolute(9999, 0))
         let clamped = TabletArea(width: 0, height: 2, horizontal: -1, vertical: 3).frame(in: bounds)
         precondition(clamped == CGRect(x: 10, y: 20, width: 15, height: 200))
+
+        for mode: PointerMode in [.keyboard, .trackpad, .gamepad] {
+            precondition(!PencilHover.enabled(mode: mode, connected: true, optedIn: true, available: true))
+        }
+        precondition(!PencilHover.enabled(mode: .tablet, connected: true, optedIn: false, available: true))
+        precondition(!PencilHover.enabled(mode: .tablet, connected: false, optedIn: true, available: true))
+        precondition(!PencilHover.enabled(mode: .tablet, connected: true, optedIn: true, available: false))
+        precondition(PencilHover.enabled(mode: .tablet, connected: true, optedIn: true, available: true))
+
+        // Hover tracks only the active region. A contact still clamps at the edges when dragging out.
+        precondition(PencilHover.position(point(200, 60), in: inset, touching: false) == nil)
+        precondition(PencilHover.position(point(85, 120), in: inset, touching: true) == nil)
+        precondition(PencilHover.position(point(85, 120), in: inset, touching: false)?.wire == "A 5000 5000\n")
+        for size in [CGSize(width: 1366, height: 1024), CGSize(width: 1024, height: 768),
+                     CGSize(width: 744, height: 1133), CGSize(width: 500, height: 700)] {
+            let area = TabletArea(width: 0.7, height: 0.5, horizontal: 0.3, vertical: 1)
+                .frame(in: CGRect(origin: .zero, size: size))
+            for p in [area.origin, point(area.midX, area.midY), point(area.maxX - 1, area.maxY - 1)] {
+                precondition(PencilHover.position(p, in: area, touching: false) == PointerFrame.tabletPosition(p, in: area))
+            }
+        }
+        var hover = PencilHover()
+        hover.update(.absolute(0, 0))
+        precondition(hover.takeIfReady(pendingSends: 0) == .absolute(0, 0))
+        for x in 1...9999 {
+            hover.update(.absolute(x, 5000))
+            precondition(hover.takeIfReady(pendingSends: 1) == nil)
+        }
+        precondition(hover.takeIfReady(pendingSends: 0)?.wire == "A 9999 5000\n")
+        precondition(hover.takeIfReady(pendingSends: 0) == nil)
+        hover.update(.absolute(9999, 5000))
+        precondition(hover.takeIfReady(pendingSends: 0) == nil)
+        // Exit or contact supersedes an unsent position. Re-entry can send the same point again.
+        hover.update(.absolute(50, 70))
+        hover.update(nil)
+        precondition(hover.takeIfReady(pendingSends: 0) == nil)
+        hover.update(.absolute(9999, 5000))
+        precondition(hover.takeIfReady(pendingSends: 0) == .absolute(9999, 5000))
+        hover.update(.move(3, 4))
+        precondition(hover.takeIfReady(pendingSends: 0) == nil)
+
         var gyro = GyroCursorMotion()
         let gravity = SIMD3<Double>(0, 0, -1)
         let sample = SIMD3<Double>(0, 1, 1)

@@ -3,12 +3,14 @@ import CoreMotion
 
 final class PointerSurface: UIView {
     var onFrame: ((PointerFrame) -> Void)?
+    var onHover: ((PointerFrame?) -> Void)?
     var onDown: ((String) -> Void)?
     var onUp: ((String) -> Void)?
     var onReset: (() -> Void)?
     var mode: PointerMode = .keyboard {
         didSet {
             clear(emit: false)
+            refreshPencilHover()
             dragButton.isHidden = mode != .trackpad
             refreshAimButton()
             tabletSettings.isHidden = mode != .tablet
@@ -29,8 +31,29 @@ final class PointerSurface: UIView {
         didSet { if oldValue != gyroEnabled { refreshAimButton() } }
     }
     var connected = false {
-        didSet { if oldValue != connected { refreshAimButton() } }
+        didSet {
+            if oldValue != connected {
+                refreshAimButton()
+                refreshPencilHover()
+            }
+        }
     }
+    static var canOfferPencilHover: Bool {
+        if #available(iOS 16.1, *) { return UIDevice.current.userInterfaceIdiom == .pad }
+        return false
+    }
+    var followsPencilHover = UserDefaults.standard.bool(forKey: "tablet.followPencilHover") {
+        didSet {
+            UserDefaults.standard.set(followsPencilHover, forKey: "tablet.followPencilHover")
+            refreshPencilHover()
+        }
+    }
+
+    private func refreshPencilHover() {
+        area.setHoverEnabled(PencilHover.enabled(mode: mode, connected: connected,
+                                                 optedIn: followsPencilHover, available: Self.canOfferPencilHover))
+    }
+
     private let tabletSettings = UIButton(type: .system)
     private let areaOutline = UIView()
     private weak var tabletAreaEditor: TabletAreaEditor?
@@ -106,6 +129,7 @@ final class PointerSurface: UIView {
         let footer = mode == .keyboard ? 0 : min(55, bounds.height * 0.35)
         let nextArea = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - footer))
         if area.frame != nextArea {
+            onHover?(nil)
             if area.isTracking || dragButton.pressed || aimButton.pressed { clear(emit: true) }
             tabletAreaEditor?.preview.setNeedsDisplay()
         }
@@ -199,6 +223,7 @@ private final class PointerTouchArea: UIView {
     private var motion = TrackpadMotion<UITouch>()
     private var tap = TrackpadTap<UITouch>()
     private var pen: UITouch?
+    private var hover: UIHoverGestureRecognizer?
     var isTracking: Bool { !contacts.isEmpty || pen != nil }
 
     override init(frame: CGRect) {
@@ -211,7 +236,34 @@ private final class PointerTouchArea: UIView {
 
     func suppressTap() { tap.cancelClick() }
 
+    func setHoverEnabled(_ enabled: Bool) {
+        if !enabled {
+            if let hover { removeGestureRecognizer(hover) }
+            hover = nil
+            owner?.onHover?(nil)
+        } else if hover == nil {
+            let gesture = UIHoverGestureRecognizer(target: self, action: #selector(pencilHovered(_:)))
+            gesture.allowedTouchTypes = [UITouch.TouchType.pencil.rawValue as NSNumber]
+            gesture.cancelsTouchesInView = false
+            gesture.delaysTouchesBegan = false
+            gesture.delaysTouchesEnded = false
+            hover = gesture
+            addGestureRecognizer(gesture)
+        }
+    }
+
+    @objc private func pencilHovered(_ gesture: UIHoverGestureRecognizer) {
+        guard gesture === hover, let owner else { return }
+        guard gesture.state == .began || gesture.state == .changed else {
+            owner.onHover?(nil)
+            return
+        }
+        owner.onHover?(PencilHover.position(gesture.location(in: self),
+                                            in: owner.tabletArea.frame(in: bounds), touching: pen != nil))
+    }
+
     func clear() {
+        owner?.onHover?(nil)
         contacts.removeAll(keepingCapacity: true)
         motion.reset()
         tap.reset()
@@ -231,6 +283,7 @@ private final class PointerTouchArea: UIView {
         switch owner?.mode {
         case .tablet:
             guard let owner, pen == nil, bounds.width > 0, bounds.height > 0 else { return }
+            owner.onHover?(nil)
             let active = owner.tabletArea.frame(in: bounds)
             guard let first = touches.filter({ active.contains($0.location(in: self)) })
                 .min(by: { $0.timestamp < $1.timestamp }) else { return }

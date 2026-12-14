@@ -32,6 +32,15 @@ class PointerSessionTests(unittest.TestCase):
             call("MouseL", 1, 0), call("M", -10, 4), call("S", 120, -120), call("MouseL", 0, 0),
         ])
 
+    def test_tablet_hover_contact_and_lift(self):
+        # No button events for Pencil hover before or after the contact stroke.
+        self.session("tablet", b"OK\nA 100 200\nA 5000 5000\n",
+                     b"A 5001 5002\nD MouseL\nA 6000 7000\nU MouseL\nA 7100 7200\n")
+        self.assertEqual(self.record.call_args_list, [
+            call("A", 100, 200), call("A", 5000, 5000), call("A", 5001, 5002),
+            call("MouseL", 1, 0), call("A", 6000, 7000), call("MouseL", 0, 0), call("A", 7100, 7200),
+        ])
+
     def test_release_after_eof_or_faults(self):
         for terminal, failure in [
             (b"", None), (TimeoutError(), TimeoutError), (OSError(), OSError),

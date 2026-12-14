@@ -19,6 +19,7 @@ final class ControllerTransport {
     private var timer: DispatchSourceTimer?
     private var pairTimeout: DispatchWorkItem?
     private var pendingSends = 0
+    private var hover = PencilHover()
     private var retryAfter = DispatchTime.now()
 
     private static func makeCode() -> String {
@@ -141,13 +142,27 @@ final class ControllerTransport {
         }
     }
 
+    func pencilHover(_ frame: PointerFrame?) {
+        guard mode == .tablet, connected else { return }
+        hover.update(frame)
+        flushHover()
+    }
+
+    private func flushHover() {
+        guard mode == .tablet, connected, let frame = hover.takeIfReady(pendingSends: pendingSends) else { return }
+        emit(frame.wire)
+    }
+
     func gamepadFrame(_ frame: GamepadFrame) {
         if mode == .gamepad { emit(frame.wire) }
     }
 
     // OC1/OC2 use R as an in-session reset. In OCG it ends the session;
     // the gamepad surface resets in place with individual neutral frames.
-    func releaseAll() { if mode != .gamepad { emit("R\n") } }
+    func releaseAll() {
+        hover = PencilHover()
+        if mode != .gamepad { emit("R\n") }
+    }
 
     private func accept(_ connection: NWConnection) {
         guard listener != nil, peer == nil, drainingPeer == nil, DispatchTime.now() >= retryAfter else {
@@ -244,7 +259,11 @@ final class ControllerTransport {
         connection.send(content: Data(line.utf8), completion: .contentProcessed { [weak self, weak connection] error in
             guard let self, let connection, self.peer === connection else { return }
             self.pendingSends -= 1
-            if error != nil { self.disconnect(connection) }
+            if error != nil {
+                self.disconnect(connection)
+            } else {
+                self.flushHover()
+            }
         })
     }
 
@@ -257,6 +276,7 @@ final class ControllerTransport {
     }
 
     private func clearPeer() {
+        hover = PencilHover()
         peer = nil
         pendingSends = 0
         incoming.removeAll(keepingCapacity: true)

@@ -57,10 +57,12 @@ For SDVX, select **Laser mode** from the layout menu. **Swipe** sends relative p
 ## Trackpad and Tablet
 
 In Trackpad mode, tap with one finger for a left click or two for a right click. Move with one finger and scroll with two. Hold the left-click button with one finger and move on the pad with another to drag.
-+
-+In Tablet mode, open **Tablet Area** to adjust the width, height, and position of the active area. The preview outlines the touch canvas and shows the active area in teal as you adjust the sliders. Position percentages refer to the space left over in each direction: 50% centers the area, and full width or height disables the corresponding position slider. Changes save immediately; **Reset** restores the full canvas and **Done** closes the editor.
-+
-+The active area maps to the full host primary display. Touch inside it to press and drag, then lift to release. No pressure data is sent. Native gestures such as pinch-to-zoom and Spaces swipes are not sent.
+
+In Tablet mode, open **Tablet Area** to adjust the teal area that maps to your computer’s main display. Touch inside it to press and drag, then lift to release. The position sliders move the area through the space left over in each direction. At 50% it’s centered. Changes save immediately. **Reset** restores the full canvas.
+
+To move the cursor without pressing, choose **Tablet** and reopen the layout menu. Turn on **Follow Pencil hover**. Hover over the teal area to aim, then touch down to drag. This setting is off by default and requires an iPad and Apple Pencil that support hover on iPadOS 16.1 or later. It doesn’t change how finger input works.
+
+Tablet sends no pressure data or native gestures such as pinch-to-zoom and Spaces swipes.
 
 Pair the desktop with the matching pointer mode (`--pointer trackpad|tablet` previews events, and `--emit-pointer trackpad|tablet` enables macOS cursor output). These sessions use OC2; keyboard layouts keep using OC1. Switching between keyboard and pointer modes or between Trackpad and Tablet releases input and closes the current session, so reconnect the desktop with the matching mode. Physical USB and desktop pointer behavior are not covered by the geometry tests.
 

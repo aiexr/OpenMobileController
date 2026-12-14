@@ -103,6 +103,36 @@ enum PointerFrame: Equatable {
     }
 }
 
+/// Only the latest unsent hover matters. Touches use the regular, ordered input path.
+struct PencilHover {
+    private var pending: PointerFrame?
+    private var lastSent: PointerFrame?
+
+    static func enabled(mode: PointerMode, connected: Bool, optedIn: Bool, available: Bool) -> Bool {
+        mode == .tablet && connected && optedIn && available
+    }
+
+    static func position(_ point: CGPoint, in activeArea: CGRect, touching: Bool) -> PointerFrame? {
+        guard !touching, activeArea.contains(point) else { return nil }
+        return PointerFrame.tabletPosition(point, in: activeArea)
+    }
+
+    mutating func update(_ frame: PointerFrame?) {
+        guard case .absolute = frame else {
+            self = Self()
+            return
+        }
+        pending = frame == lastSent ? nil : frame
+    }
+
+    mutating func takeIfReady(pendingSends: Int) -> PointerFrame? {
+        guard pendingSends == 0, let frame = pending else { return nil }
+        pending = nil
+        lastSent = frame
+        return frame
+    }
+}
+
 struct TrackpadMotion<Finger: Hashable> {
     private var fingers: Set<Finger> = []
     private var previous = CGPoint.zero

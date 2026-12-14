@@ -168,6 +168,11 @@ final class ControllerViewController: UIViewController {
             self?.invalidateTapFeedback()
         }
         pointer.onFrame = { [weak self] frame in self?.transport.pointerFrame(frame) }
+        pointer.onHover = { [weak self] frame in
+            guard let self else { return }
+            let active = self.isForeground && self.presentedViewController == nil
+            self.transport.pencilHover(active ? frame : nil)
+        }
         gamepad.onFrame = { [weak self] frame in self?.transport.gamepadFrame(frame) }
         gamepad.onTap = { [weak self] in self?.requestTapFeedback() }
         transport.onStatus = { [weak self] message, connected in
@@ -361,6 +366,15 @@ final class ControllerViewController: UIViewController {
             }
         }
         actions.append(makeHapticMenu())
+        if selectedLayout == 6, PointerSurface.canOfferPencilHover {
+            let enabled = pointer.followsPencilHover
+            let toggle = UIAction(title: "Follow Pencil hover", state: enabled ? .on : .off) { [weak self] _ in
+                self?.pointer.followsPencilHover = !enabled
+                self?.updateLayoutMenu()
+            }
+            toggle.subtitle = "Move without pressing on iPads that support Apple Pencil hover."
+            actions.append(toggle)
+        }
         if selectedLayout == 5 {
             let enabled = pointer.gyroEnabled
             let toggle = UIAction(title: "Enabled", state: enabled ? .on : .off) { [weak self] _ in
