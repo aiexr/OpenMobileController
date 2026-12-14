@@ -2,19 +2,24 @@
 
 # OpenController
 
-A wired controller for iPhone and iPad, built for low-latency input.
+Use your iPhone or iPad as a wired controller. The desktop app turns taps into keystrokes. The phone doesn't act as a hardware keyboard, so some games may ignore its input.
 
-[Desktop releases](https://github.com/aiexr/OpenController/releases) · [Build the iOS app](ios/README.md#build) · [Desktop setup](desktop/README.md)
+[Desktop releases](https://github.com/aiexr/OpenController/releases) · [Build the iOS app](ios/README.md#build) · [Desktop setup](desktop/README.md#desktop-app)
 
 <p align="center">
   <img src="docs/media/ios-4k.png" width="820" alt="OpenController's iPhone 4K layout with four rhythm pads labeled D, F, J, and K">
 </p>
 
-## Get started
+## First USB test
 
-1. Open the desktop app and connect your unlocked iPhone or iPad over USB. Follow [desktop setup](desktop/README.md) to install the separate `iproxy` helper.
-2. Choose matching modes in both apps. Keyboard offers 4K, 7K, Taiko, IIDX and SDVX layouts; Trackpad and Tablet need their matching phone modes.
-3. Enter the on-screen pairing code and try a few presses in **Test Input**. Choose **Enable** when you're ready for OpenController to send input to the app in front.
+You'll need both apps and the separate [`iproxy` USB helper](desktop/README.md#desktop-app). The iOS app requires iOS 16 or later. TestFlight is internal only, so you may need to [build it in Xcode](ios/README.md#build).
+
+1. Connect your unlocked device with a USB data cable. Keep OpenController open on both devices.
+2. Choose **Keyboard** on the computer and **4K** on the phone.
+3. Enter the phone's six-digit code on the computer and click **Test Input**.
+4. Hold **D**, then let go. Check for **D pressed** and **D released** on the computer. Click **Stop**.
+
+**Test Input** won't type into other apps. To send keys to the active app, enter the code again and choose **Enable Keyboard**. On macOS, this requires Accessibility permission.
 
 <p align="center">
   <img src="docs/media/desktop-macos.png" width="392" alt="OpenController Mac desktop preview in Keyboard mode, with a pairing field and Test Input and Enable Keyboard buttons">
@@ -22,26 +27,12 @@ A wired controller for iPhone and iPad, built for low-latency input.
 
 ## Compatibility
 
-The iOS app needs iOS 16+ and is currently in internal beta. You can also [build it from source](ios/README.md#build).
+The Apple silicon Mac, Windows x64 and Linux x64 builds support **Keyboard** with [4K, 7K, Taiko, IIDX and SDVX layouts](ios/README.md). The Mac app also previews Trackpad, Tablet and MIDI. For Trackpad and Tablet, choose the same mode on both devices.
 
-| Desktop build | Input modes |
-| --- | --- |
-| macOS, Apple silicon | Keyboard; Trackpad, Tablet and MIDI previews |
-| Windows, x64 | Keyboard |
-| Linux, x64 | Keyboard |
-
-OpenController sends software input through a desktop companion; it does not act as a USB keyboard. Games can handle software input differently. See [desktop setup](desktop/README.md) for permissions and platform requirements.
-
-## Documentation
-
-[Handbook](docs/index.md) · [Input modes and roadmap](docs/output-modes.md) · [Wired testing](docs/wired-test.md)
+[Handbook](docs/index.md) · [Input modes](docs/output-modes.md) · [Wired testing](docs/wired-test.md)
 
 ## License
 
-[LGPL-3.0](LICENSE)
+[LGPL-3.0](LICENSE). Coding agents helped develop OpenController.
 
 <a href="https://ko-fi.com/aiexr"><img src="docs/media/ko-fi.png" width="145" alt="Support OpenController on Ko-fi"></a>
-
-# AI use disclaimer
-
-Coding agents were used to develop this software.
