@@ -14,6 +14,7 @@ from threading import Event, Lock
 import time
 
 import open_controller_gamepad as gamepad
+from rhythm_profile import Profile, edit_profile
 from open_controller import (
     DEFAULT_MIDI_SETTINGS, DEFAULT_PORT, LOOPBACK, MIDI_BASE_MAX, MIDI_PAD_OFFSETS, PAIR_TIMEOUT, PAIR_TOKEN,
     CoreMIDIError, InputAccessError, PointerModeMismatch, ProtocolError,
@@ -160,11 +161,15 @@ class DesktopSession:
         self, *, live: bool, manual: bool, mode: str = "keyboard",
         midi_settings: tuple[int, int, int] = DEFAULT_MIDI_SETTINGS,
         keyboard_test: bool = False,
+        profile: Profile | None = None,
     ):
         if mode not in ("auto", "keyboard", "trackpad", "tablet", "midi", "gamepad"):
             raise ValueError("Unsupported output mode.")
         if keyboard_test and (mode != "auto" or live):
             raise ValueError("The compatibility test is preview only.")
+        if profile is not None and mode != "keyboard":
+            raise ValueError("4K profiles require Keyboard mode.")
+        self.bindings = profile.bindings() if profile else None
         self.keyboard_test = keyboard_test
         if mode == "auto" and live:
             raise ValueError("Choose a specific mode before enabling live input.")
@@ -317,6 +322,10 @@ class DesktopSession:
                 posted: set[str] = set()
 
                 def receive(key: str, down: bool) -> None:
+                    if self.bindings is not None:
+                        if key not in self.bindings:
+                            return
+                        key = self.bindings[key]
                     if emit:
                         # Keep posting key-up even after Stop. Never post new downs after it.
                         if down:
@@ -452,7 +461,7 @@ def main() -> int:
     def idle() -> None:
         setup_button.grid_remove()
         setup_button.state(["disabled"])
-        for widget in (test_button, play_button, entry, advanced, demo_button):
+        for widget in (test_button, play_button, entry, advanced, demo_button, profile_button, reset_button):
             widget.state(["!disabled"])
         if permission_button:
             permission_button.state(["!disabled"])
@@ -504,13 +513,14 @@ def main() -> int:
             session = DesktopSession(
                 live=live, manual=manual.get(), mode=output_mode,
                 midi_settings=midi_settings, keyboard_test=keyboard_test,
+                profile=profile if output_mode == "keyboard" else None,
             )
         except ValueError as exc:
             status.set(str(exc))
             return
         hide_retry()
         mode_picker.state(["disabled"])
-        for widget in (test_button, play_button, entry, advanced, demo_button, *midi_entries):
+        for widget in (test_button, play_button, entry, advanced, demo_button, profile_button, reset_button, *midi_entries):
             widget.state(["disabled"])
         if permission_button:
             permission_button.state(["disabled"])
@@ -530,7 +540,7 @@ def main() -> int:
             return
         hide_retry()
         marker = demo = object()
-        for widget in (test_button, play_button, entry, advanced, demo_button, mode_picker, *midi_entries):
+        for widget in (test_button, play_button, entry, advanced, demo_button, profile_button, reset_button, mode_picker, *midi_entries):
             widget.state(["disabled"])
         if permission_button:
             permission_button.state(["disabled"])
@@ -684,6 +694,22 @@ def main() -> int:
     mode_picker.grid(sticky="w", pady=(3, 10))
     mode_help = tk.StringVar()
     ttk.Label(frame, textvariable=mode_help, wraplength=400).grid(sticky="w", pady=(0, 8))
+    profile: Profile | None = None
+
+    def set_profile(selected):
+        nonlocal profile
+        profile = selected
+        last.set("No input yet")
+        status.set("Keyboard off. Test Input to preview.")
+        update_mode()
+
+    profile_row = ttk.Frame(frame)
+    profile_row.grid(sticky="w", pady=(0, 8))
+    profile_button = ttk.Button(profile_row, text="4K bindings…",
+                                command=lambda: edit_profile(root, profile, set_profile))
+    profile_button.pack(side="left")
+    reset_button = ttk.Button(profile_row, text="Use phone keys", command=lambda: set_profile(None))
+    reset_button.pack(side="left")
     midi_options = None
     midi_entries = []
     if host == "Darwin":
@@ -736,6 +762,11 @@ def main() -> int:
             status.set("Not connected" if manual.get() or find_proxy() else usb_setup_hint(host))
             last.set("No input yet")
         chosen = mode.get()
+        if chosen == "Keyboard":
+            profile_row.grid()
+            reset_button.state(["!disabled" if profile else "disabled"])
+        else:
+            profile_row.grid_remove()
         is_midi = chosen == "MIDI"
         is_gamepad = chosen == "Gamepad"
         is_auto = chosen == "Follow iPhone"
@@ -745,7 +776,9 @@ def main() -> int:
         play_button.state(["disabled" if preview_only else "!disabled"])
         mode_help.set({
             "Follow iPhone": "Test the mode open on your phone. Try a control to see setup options.",
-            "Keyboard": "On the phone, choose a pad or arcade layout.",
+            "Keyboard": (f"4K · {profile.name}: {' / '.join(profile.keys)}\n"
+                         "Select 4K on the phone. Only D, F, J and K are remapped; other keys are ignored."
+                         if profile else "On the phone, choose a pad or arcade layout."),
             "Gamepad": (
                 "Experimental. Select Gamepad on the phone. Preview only on this computer; use Test Input."
                 if preview_only else

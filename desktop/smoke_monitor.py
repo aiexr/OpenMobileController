@@ -2,6 +2,8 @@
 from collections import deque
 from pathlib import Path
 from queue import Queue
+from tempfile import TemporaryDirectory
+import json
 import runpy
 import sys
 import time
@@ -100,7 +102,7 @@ class Root:
         self.ui_flow = ui_flow
         self.closed = False
 
-    title = minsize = columnconfigure = Widget.noop
+    title = minsize = columnconfigure = wait_window = transient = wait_visibility = grab_set = Widget.noop
 
     def protocol(self, event, callback):
         assert event == "WM_DELETE_WINDOW"
@@ -316,9 +318,58 @@ def test_keyboard_retry(archive: Path, host: str):
     launch_monitor(archive, host, flow, connect)
 
 
-def launch_monitor(archive, host, flow, connect):
+def test_profile(archive, host):
+    phone = SyntheticPhone("keyboard", "OC1")
+
+    def flow(root):
+        root.find("Use existing USB helper").options["variable"].set(True)
+        next(w for w in root.widgets if w.options.get("show") == "•").variable.set("024681")
+        next(w for w in root.widgets if w.variable and w.variable.get() == "Follow iPhone").variable.set("Keyboard")
+        button = root.find("4K bindings…")
+        button.click()
+        dialog = root.dialog
+        dialog.find("Load…").click()
+        assert dialog.has("Travel") and not root.has("Travel") and not phone.started
+        dialog.find("Save as…").click()
+        assert json.loads(copy.read_text()) == data and not root.has("Travel")
+        dialog.find("Cancel").click()
+        assert dialog.closed and not phone.started
+        button.click()
+        root.dialog.find("Load…").click()
+        root.dialog.find("Apply").click()
+        assert root.has("Travel: A / S / K / L") and not phone.started
+        root.find("Test Input").click()
+        root.until(lambda: bool(phone.started))
+        assert button.disabled and root.find("Use phone keys").disabled
+        phone.incoming.put(b"D KeyD\n")
+        root.until(lambda: root.has("A pressed"))
+        phone.incoming.put(b"U KeyD\n")
+        root.until(lambda: root.has("A released"))
+        root.find("Stop").click()
+        root.until(lambda: not button.disabled)
+        root.find("Use phone keys").click()
+        assert not root.has("Travel")
+        root.close()
+
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "travel.json"
+        copy = Path(folder) / "copy.json"
+        data = {"format": "opencontroller-4k-v1", "name": "Travel", "keys": list("ASKL")}
+        path.write_text(json.dumps(data), encoding="utf-8")
+        launch_monitor(archive, host, flow, lambda *a, **kw: phone, files=(path, copy))
+
+
+def launch_monitor(archive, host, flow, connect, files=None):
+    def dialog(root):
+        root.dialog = Root(None)
+        return root.dialog
+
     fake_tk = ModuleType("tkinter")
     fake_tk.Tk = lambda: Root(flow)
+    fake_tk.Toplevel = dialog
+    if files:
+        fake_tk.filedialog = SimpleNamespace(askopenfilename=lambda **kw: files[0],
+                                             asksaveasfilename=lambda **kw: files[1])
     fake_tk.TclError = RuntimeError
     fake_tk.StringVar = fake_tk.BooleanVar = Variable
     fake_tk.ttk = SimpleNamespace(**{
@@ -343,5 +394,6 @@ if __name__ == "__main__":
     for host in ("Linux", "Windows", "Darwin"):
         test_archive(Path(sys.argv[1]).resolve(), host)
         test_keyboard_retry(Path(sys.argv[1]).resolve(), host)
+        test_profile(Path(sys.argv[1]).resolve(), host)
     test_archive(Path(sys.argv[1]).resolve(), "Windows", use_trackpad=True)
     print("Packaged monitor: offline demo and Stop; synthetic USB mode discovery, input, layout switch, reconnect, and Stop passed.")

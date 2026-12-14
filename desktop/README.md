@@ -13,6 +13,12 @@ The desktop app opens in **Follow iPhone**. Plug in and unlock the phone, leave 
 
 If Follow iPhone can't identify the mode, check the code and unlock the phone. If **Test Keyboard** appears, choose **4K** on the phone and click **Test Keyboard**. Hold **D**, then release. This starts a fresh preview, not live input. If the button isn't there, select **Keyboard** manually and click **Test Input**.
 
+## Take your 4K keys with you
+
+Choose **Keyboard → 4K bindings…** in the desktop app. Name the layout and pick four different keys (A–Z or Space), left to right. **Save as…** writes a small JSON file with just the name, format and four keys. On another computer, use **Load…**, check the lanes, then **Apply**. Neither loading nor applying starts input.
+
+Select **4K** on the phone. **Test Input** shows the new keys; **Enable Keyboard** sends them. The phone reports keys, not lane IDs: while the profile is active, D/F/J/K are translated even on other pads and all other keys are ignored. Stop and choose **Use phone keys** before changing layouts. Closing the desktop app resets the mapping. Follow iPhone and the CLI always show the original keys.
+
 ## Optional local key output
 
 Only on your own computer, rerun with `--emit-keys` instead of `--dry-run` to send real keyboard input. These key events go to the foreground application; press Ctrl+C to stop. No operating system settings are changed by the receiver.
