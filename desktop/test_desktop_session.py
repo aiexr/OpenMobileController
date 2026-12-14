@@ -140,6 +140,44 @@ class DesktopSessionTests(TestCase):
         self.assertEqual(session.detected_mode, "tablet")
         self.assertIsNone(session.last_input_status())
 
+    def test_follow_phone_only_discards_a_partial_frame_on_local_stop(self):
+        for action in ("local", "remote", "invalid", "cleanup"):
+            with self.subTest(action=action):
+                session = gui.DesktopSession(live=False, manual=True, mode="auto")
+                conn = mock.MagicMock()
+                conn.__enter__.return_value = conn
+                chunks = iter((b"OK trackpad\n", b"M 1 2\nM 4"))
+
+                def recv(_maximum):
+                    chunk = next(chunks, None)
+                    if chunk is not None:
+                        return chunk
+                    self.assertEqual(session.last_input_status(), "Move: 1, 2")
+                    if action != "remote":
+                        session.stop()
+                    # A complete invalid frame racing Stop must still fail.
+                    return b" ?\n" if action == "invalid" else b""
+
+                conn.recv.side_effect = recv
+                if action == "cleanup":
+                    conn.__exit__.side_effect = OSError("USB cleanup failed")
+                with mock.patch.object(gui, "connect", return_value=conn):
+                    if action == "local":
+                        session.run("012345")
+                        conn.shutdown.assert_called_once_with(socket.SHUT_RDWR)
+                        self.assertEqual(gui.session_status_after(session, None), "Disconnected.")
+                    else:
+                        expected = {
+                            "remote": "Connection closed mid-line",
+                            "invalid": "Invalid pointer frame",
+                            "cleanup": "USB cleanup failed",
+                        }[action]
+                        error = OSError if action == "cleanup" else gui.ProtocolError
+                        with self.assertRaisesRegex(error, expected) as caught:
+                            session.run("012345")
+                        self.assertIn(expected, gui.session_status_after(session, caught.exception))
+                self.assertEqual(session.last_input_status(), "Move: 1, 2")
+
     def test_midi_preview_does_not_open_source_and_uses_selected_base(self):
         session = gui.DesktopSession(live=False, manual=True, mode="midi", midi_settings=(43, 5, 70))
         conn = mock.MagicMock()

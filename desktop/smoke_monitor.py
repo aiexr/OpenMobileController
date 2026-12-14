@@ -128,7 +128,7 @@ class Root:
         self.closed = True
 
 
-def test_archive(archive: Path, host="Linux"):
+def test_archive(archive: Path, host="Linux", *, use_trackpad=False):
     tablet, trackpad = SyntheticPhone("tablet"), SyntheticPhone("trackpad")
     gamepad = SyntheticPhone("gamepad")
     # A separate preview, then another explicit Test Input after setup.
@@ -137,6 +137,8 @@ def test_archive(archive: Path, host="Linux"):
         "Windows": ("Keyboard", "OC1", b"D KeyF\n", "F pressed"),
         "Darwin": ("Tablet", "OC2", b"A 42 13\n", "Position: 42, 13"),
     }[host]
+    if use_trackpad:
+        selected, protocol, frame, expected = "Trackpad", "OC2", b"M 1 2\n", "Move: 1, 2"
     preview = gamepad if host == "Linux" else SyntheticPhone(selected.lower())
     explicit = SyntheticPhone(selected.lower(), protocol)
     available = deque([tablet, trackpad, gamepad])
@@ -205,7 +207,7 @@ def test_archive(archive: Path, host="Linux"):
         test.click()
         root.until(lambda: root.has("Trackpad detected"))
         assert not root.has("Position: 1337, 42")
-        trackpad.incoming.put(b"M 5 -3\n")
+        trackpad.incoming.put(b"M 5 -3\nM 4")  # Stop during a split frame.
         root.until(lambda: root.has("Move: 5, -3"))
         assert setup.visible and setup.text == "Set up Trackpad" and play.disabled
         # A regular Stop must never preselect output.
@@ -215,7 +217,7 @@ def test_archive(archive: Path, host="Linux"):
         assert not setup.visible and setup.disabled
         test.click()
         root.until(lambda: root.has("Gamepad detected"))
-        gamepad.incoming.put(b"B A 1\n")
+        gamepad.incoming.put(b"B A 1\nB A")
         root.until(lambda: root.has("Gamepad preview: A button pressed"))
         if host != "Linux":
             assert root.has("Live Gamepad needs Linux.")
@@ -224,7 +226,8 @@ def test_archive(archive: Path, host="Linux"):
             root.until(lambda: not test.disabled)
             test.click()
             root.until(lambda: root.has(selected + " detected"))
-            preview.incoming.put(frame)
+            # A local shutdown during a split frame must not lose setup.
+            preview.incoming.put(frame + (b"M 4" if use_trackpad else frame[:3]))
             root.until(lambda: root.has(expected))
 
         assert setup.visible and setup.text == "Set up " + selected and play.disabled
@@ -277,4 +280,5 @@ def test_archive(archive: Path, host="Linux"):
 if __name__ == "__main__":
     for host in ("Linux", "Windows", "Darwin"):
         test_archive(Path(sys.argv[1]).resolve(), host)
+    test_archive(Path(sys.argv[1]).resolve(), "Windows", use_trackpad=True)
     print("Packaged monitor: offline demo and Stop; synthetic USB mode discovery, input, layout switch, reconnect, and Stop passed.")

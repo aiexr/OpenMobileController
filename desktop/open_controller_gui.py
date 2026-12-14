@@ -37,7 +37,11 @@ def usb_setup_hint(host: str) -> str:
 
 
 def session_status_after(session: DesktopSession, error: Exception | None) -> str:
-    if session.cancel.is_set() or isinstance(error, Cancelled):
+    if isinstance(error, Cancelled):
+        return "Disconnected."
+    if session.cancel.is_set():
+        if session.mode == "auto" and session.paired.is_set() and error is not None:
+            return f"Preview ended: {error}"
         return "Disconnected."
     if isinstance(error, InputAccessError):
         return "Live input needs Accessibility permission. Choose Allow Input Control, or use Test Input without permission."
@@ -181,7 +185,7 @@ class DesktopSession:
     def _run_auto_preview(self, conn: socket.socket | OfflinePreviewPhone, token: str) -> None:
         # One authenticated handshake and one continuous stream; no reconnect,
         # mode probes or access to any live output backend.
-        reader = gamepad.Lines(conn)
+        reader = gamepad.Lines(conn, interrupted=self.cancel.is_set)
         conn.settimeout(PAIR_TIMEOUT)
         conn.sendall(f"OCA {token}\n".encode("ascii"))
         mode = AUTO_REPLIES.get(reader.read(PAIR_TIMEOUT))

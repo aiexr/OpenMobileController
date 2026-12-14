@@ -64,8 +64,9 @@ class LineInput(Protocol):
 
 
 class Lines:
-    def __init__(self, connection: LineInput):
+    def __init__(self, connection: LineInput, *, interrupted: Callable[[], bool] | None = None):
         self.connection = connection
+        self.interrupted = interrupted
         self.pending = bytearray()
         self.last_chunk = 0.0
 
@@ -88,7 +89,9 @@ class Lines:
             chunk = self.connection.recv(MAX_LINE + 1 - len(self.pending))
             self.last_chunk = monotonic()
             if not chunk:
-                if self.pending:
+                # A local preview shutdown can cut recv short anywhere.
+                # Only forgive EOF here, never a complete malformed frame.
+                if self.pending and not (self.interrupted and self.interrupted()):
                     raise ProtocolError("Connection closed mid-line.")
                 return None
             if self.last_chunk >= deadline:
