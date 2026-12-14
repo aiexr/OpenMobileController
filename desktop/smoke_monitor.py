@@ -10,8 +10,9 @@ from unittest.mock import patch
 
 
 class SyntheticPhone:
-    def __init__(self, mode):
+    def __init__(self, mode, protocol="OCA"):
         self.mode = mode
+        self.protocol = protocol
         self.started = []
         self.incoming = Queue()
         self.rest = b""
@@ -29,9 +30,9 @@ class SyntheticPhone:
         pass
 
     def sendall(self, request):
-        assert request == b"OCA 024681\n", request
+        assert request == f"{self.protocol} 024681\n".encode(), request
         self.started.append(request)
-        self.incoming.put(f"OK {self.mode}\n".encode())
+        self.incoming.put(f"OK {self.mode}\n".encode() if self.protocol == "OCA" else b"OK\n")
 
     def recv(self, max_bytes):
         if not self.rest:
@@ -64,7 +65,17 @@ class Widget:
     def noop(self, *_args, **_kwargs):
         pass
 
-    grid = grid_remove = pack = columnconfigure = focus_set = bind = noop
+    pack = columnconfigure = focus_set = bind = noop
+
+    def grid(self, **_kwargs):
+        self.visible = True
+
+    def grid_remove(self):
+        self.visible = False
+
+    def instate(self, states):
+        assert states == ["disabled"]
+        return self.disabled
 
     def state(self, changes):
         if "disabled" in changes:
@@ -76,7 +87,7 @@ class Widget:
         self.text = text
 
     def click(self):
-        assert not self.disabled, self.text
+        assert not self.disabled and getattr(self, "visible", True), self.text
         return self.command()
 
 
@@ -117,9 +128,22 @@ class Root:
         self.closed = True
 
 
-def test_archive(archive: Path):
+def test_archive(archive: Path, host="Linux"):
     tablet, trackpad = SyntheticPhone("tablet"), SyntheticPhone("trackpad")
-    available = deque([tablet, trackpad])
+    gamepad = SyntheticPhone("gamepad")
+    # A separate preview, then another explicit Test Input after setup.
+    selected, protocol, frame, expected = {
+        "Linux": ("Gamepad", "OCG", b"B A 0\n", "A button released"),
+        "Windows": ("Keyboard", "OC1", b"D KeyF\n", "F pressed"),
+        "Darwin": ("Tablet", "OC2", b"A 42 13\n", "Position: 42, 13"),
+    }[host]
+    preview = gamepad if host == "Linux" else SyntheticPhone(selected.lower())
+    explicit = SyntheticPhone(selected.lower(), protocol)
+    available = deque([tablet, trackpad, gamepad])
+    if host != "Linux":
+        available.append(preview)
+    available.append(explicit)
+    total = len(available)
 
     def connect(address, *, timeout):
         assert address == ("127.0.0.1", 47823) and timeout > 0
@@ -131,21 +155,25 @@ def test_archive(archive: Path):
         root.find("Use existing USB helper").options["variable"].set(True)
         masked.variable.set("024681")
         test = root.find("Test Input")
+        setup = next(w for w in root.widgets if w.command and w.command.__name__ == "prepare_output")
+        assert setup.disabled and not setup.visible
         play = root.find("Preview only")
         offline = root.find("Try without a phone")
         stop = root.find("Stop")
         offline.click()
         assert root.has("Offline demo: Keyboard detected") and root.has("D released")
         assert offline.disabled and test.disabled and play.disabled
+        assert setup.disabled and not setup.visible
+        setup.command()
         # Even a queued keyboard event or stale callback must not start USB.
         test.command()
         play.command()
-        assert not tablet.started and len(available) == 2
+        assert not tablet.started and len(available) == total
         root.until(lambda: root.has("Trackpad detected after reconnect"))
         assert root.has("Move: 5, -3")
         root.until(lambda: root.has("No phone connected and no input sent"))
         assert not test.disabled and play.disabled and masked.variable.get() == "024681"
-        assert not tablet.started and len(available) == 2
+        assert not tablet.started and len(available) == total
         offline.click()
         stop.click()
         assert root.has("Offline demo stopped") and not test.disabled
@@ -155,24 +183,74 @@ def test_archive(archive: Path):
         assert root.has("Offline demo stopped")
         test.click()
         root.until(lambda: root.has("Tablet detected"))
+        assert not setup.visible and setup.disabled
+        setup.command()  # No input has arrived.
         tablet.incoming.put(b"A 1337 42\n")
         root.until(lambda: root.has("Position: 1337, 42"))
+        if host == "Linux":
+            assert root.has("Live Tablet needs macOS or Windows.")
+            assert setup.disabled and not setup.visible
+            setup.command()
+        else:
+            assert setup.visible and not setup.disabled and setup.text == "Set up Tablet"
         # Switching layouts on the same phone ends the first session.
         tablet.incoming.put(b"R\n")
         tablet.incoming.put(b"")
         root.until(lambda: not test.disabled)
         assert masked.variable.get() == "024681"
         assert root.has("Choose Test Input to reconnect")
+        assert not setup.visible and setup.disabled
+        setup.command()
+        assert root.has("Follow iPhone") and play.disabled
         test.click()
         root.until(lambda: root.has("Trackpad detected"))
         assert not root.has("Position: 1337, 42")
         trackpad.incoming.put(b"M 5 -3\n")
         root.until(lambda: root.has("Move: 5, -3"))
-        root.find("Stop").click()
+        assert setup.visible and setup.text == "Set up Trackpad" and play.disabled
+        # A regular Stop must never preselect output.
+        stop.click()
         root.until(lambda: not test.disabled)
-        assert root.has("Disconnected.")
+        assert root.has("Disconnected.") and root.has("Follow iPhone")
+        assert not setup.visible and setup.disabled
+        test.click()
+        root.until(lambda: root.has("Gamepad detected"))
+        gamepad.incoming.put(b"B A 1\n")
+        root.until(lambda: root.has("Gamepad preview: A button pressed"))
+        if host != "Linux":
+            assert root.has("Live Gamepad needs Linux.")
+            assert setup.disabled and not setup.visible
+            stop.click()
+            root.until(lambda: not test.disabled)
+            test.click()
+            root.until(lambda: root.has(selected + " detected"))
+            preview.incoming.put(frame)
+            root.until(lambda: root.has(expected))
+
+        assert setup.visible and setup.text == "Set up " + selected and play.disabled
+        setup.click()
+        setup.command()  # A duplicate callback cannot start live input.
+        assert play.disabled and test.disabled and setup.disabled
+        root.until(lambda: not test.disabled)
+        assert not setup.visible and setup.disabled
+        assert root.find("Enable " + selected) is play and not play.disabled
+        assert root.has(selected + " selected.") and root.has("No input yet")
+        assert masked.variable.get() == "024681"
+        assert tablet.started == trackpad.started == [b"OCA 024681\n"]
+        assert gamepad.started == [b"OCA 024681\n"]
+        assert preview.started == [b"OCA 024681\n"]
+        assert not explicit.started and len(available) == 1
+        # Retest the detected mode explicitly without typing a new code.
+        test.click()
+        root.until(lambda: bool(explicit.started))
+        assert play.disabled and not setup.visible and not available
+        explicit.incoming.put(frame)
+        root.until(lambda: root.has(expected))
+        stop.click()
+        root.until(lambda: not test.disabled)
+        assert not masked.variable.get()
         root.close()
-        assert root.closed and not available and tablet.started == trackpad.started == [b"OCA 024681\n"]
+        assert root.closed
 
     fake_tk = ModuleType("tkinter")
     fake_tk.Tk = lambda: Root(flow)
@@ -183,7 +261,7 @@ def test_archive(archive: Path):
     })
     with (
         patch.dict(sys.modules, {"tkinter": fake_tk}),
-        patch("platform.system", return_value="Linux"),
+        patch("platform.system", return_value=host),
         patch("socket.create_connection", side_effect=connect),
         patch("subprocess.Popen", side_effect=AssertionError("USB helper or input permission unexpectedly opened")),
         patch("shutil.which", return_value=None),
@@ -197,5 +275,6 @@ def test_archive(archive: Path):
 
 
 if __name__ == "__main__":
-    test_archive(Path(sys.argv[1]).resolve())
+    for host in ("Linux", "Windows", "Darwin"):
+        test_archive(Path(sys.argv[1]).resolve(), host)
     print("Packaged monitor: offline demo and Stop; synthetic USB mode discovery, input, layout switch, reconnect, and Stop passed.")

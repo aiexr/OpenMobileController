@@ -402,6 +402,7 @@ def main() -> int:
     future = None
     closing = False
     demo: object | None = None
+    pending_output: str | None = None
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="opencontroller-usb")
 
     def refresh_access() -> None:
@@ -418,6 +419,8 @@ def main() -> int:
             )
 
     def idle() -> None:
+        setup_button.grid_remove()
+        setup_button.state(["disabled"])
         for widget in (test_button, play_button, entry, advanced, demo_button):
             widget.state(["!disabled"])
         if permission_button:
@@ -497,8 +500,30 @@ def main() -> int:
 
         step(0)
 
+    def detected_output() -> str | None:
+        if not session or session.mode != "auto" or not session.paired.is_set():
+            return None
+        label = PHONE_MODE_LABELS[session.detected_mode]
+        if label not in modes or (label == "Gamepad" and host != "Linux"):
+            return None
+        return label
+
+    def prepare_output() -> None:
+        # Stop preview first. Never reconnect, request access or enable output
+        # here; the user must make a separate choice after the USB worker ends.
+        nonlocal pending_output
+        if (closing or not session or not future or future.done()
+                or session.cancel.is_set() or not session.last_input_status()):
+            return
+        selected = detected_output()
+        if selected:
+            stop()
+            pending_output = selected
+
     def stop() -> None:
-        nonlocal demo
+        nonlocal demo, pending_output
+        pending_output = None
+        setup_button.state(["disabled"])
         if demo is not None:
             demo = None
             status.set("Offline demo stopped. No input sent.")
@@ -521,7 +546,7 @@ def main() -> int:
         status.set(message)
 
     def refresh() -> None:
-        nonlocal session, future
+        nonlocal session, future, pending_output
         if session is not None and future is not None:
             input_status = session.last_input_status()
             if input_status:
@@ -535,8 +560,14 @@ def main() -> int:
                 can_retest = session.mode == "auto" and session.paired.is_set()
                 if session.paired.is_set() and not can_retest:
                     code.set("")
+                if pending_output and not closing and can_retest and (error is None or isinstance(error, Cancelled)):
+                    mode.set(pending_output)
+                    status.set(f"{pending_output} selected. Choose Enable {pending_output} to send input.")
+                    last.set("No input yet")
+                else:
+                    status.set(reason + (" Choose Test Input to reconnect." if can_retest else ""))
+                pending_output = None
                 session, future = None, None
-                status.set(reason + (" Choose Test Input to reconnect." if can_retest else ""))
                 idle()
             elif session.paired.is_set() and not session.cancel.is_set():
                 ready = {
@@ -549,7 +580,21 @@ def main() -> int:
                 if session.live:
                     status.set(ready[session.mode])
                 elif session.mode == "auto":
-                    status.set(f"{PHONE_MODE_LABELS[session.detected_mode]} detected. Test Input won’t send anything to other apps.")
+                    label = PHONE_MODE_LABELS[session.detected_mode]
+                    if not detected_output():
+                        requirement = {
+                            "Tablet": "Live Tablet needs macOS or Windows.",
+                            "Gamepad": "Live Gamepad needs Linux.",
+                        }.get(label, "Live output isn't available on this computer.")
+                        status.set(f"{label} detected. Preview only. {requirement}")
+                    elif not input_status:
+                        status.set(f"{label} detected. Try a control on your device. No input is sent to other apps.")
+                    else:
+                        status.set(f"{label} detected. End the test to select this output. Live input stays off.")
+                        if setup_button.instate(["disabled"]):
+                            setup_button.configure(text=f"Set up {label}")
+                            setup_button.state(["!disabled"])
+                            setup_button.grid()
                 elif session.mode == "midi":
                     status.set("MIDI preview connected. No notes are sent.")
                 elif session.mode == "gamepad":
@@ -601,8 +646,12 @@ def main() -> int:
     play_button.pack(side="left", padx=8)
     stop_button = ttk.Button(buttons, text="Stop", command=stop)
     stop_button.pack(side="left")
-    demo_button = ttk.Button(frame, text="Try without a phone", command=start_demo)
-    demo_button.grid(sticky="w", pady=(8, 0))
+    preview_actions = ttk.Frame(frame)
+    preview_actions.grid(sticky="w", pady=(8, 0))
+    demo_button = ttk.Button(preview_actions, text="Try without a phone", command=start_demo)
+    demo_button.grid(row=0, column=0)
+    setup_button = ttk.Button(preview_actions, command=prepare_output)
+    setup_button.grid(row=0, column=1, padx=(8, 0))
 
     ttk.Label(frame, textvariable=status, wraplength=400).grid(sticky="w", pady=(10, 2))
     ttk.Label(frame, textvariable=last).grid(sticky="w")
@@ -618,6 +667,9 @@ def main() -> int:
         permission_button.grid(sticky="w", pady=(6, 0))
 
     def update_mode(_event=None) -> None:
+        if _event is not None:
+            status.set("Not connected" if manual.get() or find_proxy() else usb_setup_hint(host))
+            last.set("No input yet")
         chosen = mode.get()
         is_midi = chosen == "MIDI"
         is_gamepad = chosen == "Gamepad"
@@ -627,7 +679,7 @@ def main() -> int:
         play_button.configure(text="Preview only" if preview_only else f"Enable {chosen}")
         play_button.state(["disabled" if preview_only else "!disabled"])
         mode_help.set({
-            "Follow iPhone": "Test the mode currently open on your iPhone. Choose an output manually when you’re ready to send input to other apps.",
+            "Follow iPhone": "Test the mode open on your phone. Try a control to see setup options.",
             "Keyboard": "On the phone, choose a pad or arcade layout.",
             "Gamepad": (
                 "Experimental. Select Gamepad on the phone. Preview only on this computer; use Test Input."
