@@ -85,7 +85,7 @@ In Trackpad mode open **Gyro Aim** from the layout menu, enable it, and choose L
 
 ## Check matching desktop and iOS pairing without devices
 
-From the repository root on a Mac with Swift and Python 3:
+From the repository root on a Mac with Swift and Python 3.10 or newer as `python3`:
 
 ```sh
 ./ios/Tests/check-preview-mode-wire.sh

@@ -7,9 +7,10 @@ cannot turn your phone into a controller.
 
 ## Mac (Apple silicon)
 
-1. Extract the desktop ZIP and open `OpenController.app`. The native preview
-   doesn't need Python. The Mac preview is ad-hoc signed, not notarized. If
-   macOS blocks it, use only a trusted copy rather than turning off Gatekeeper.
+1. Open the DMG and copy `OpenController.app` to Applications. For an older
+   ZIP, extract it first. Launch the copy. The native preview needs no Python.
+   It is ad-hoc signed and lacks notarization. If macOS blocks it, keep
+   Gatekeeper enabled and check the source of your copy.
 2. Install the separate USB helper if it isn't already installed:
    `brew install libusbmuxd`. Connect an unlocked phone with a **data cable**,
    trust your computer if prompted, and keep OpenController in the foreground.
