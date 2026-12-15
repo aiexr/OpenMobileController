@@ -6,6 +6,7 @@ import java.io.InputStreamReader;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -24,10 +25,10 @@ public final class BridgeTest {
         if (ignored.length == 0) return;
         require(ignored.length == 1 && "--socket".equals(ignored[0]), "expected --socket");
         CountDownLatch ready = new CountDownLatch(1);
-        CountDownLatch paired = new CountDownLatch(1);
-        ControllerBridge bridge = new ControllerBridge(0, "012345", (message, connected) -> {
+        ArrayBlockingQueue<ControllerBridge.Session> pairs = new ArrayBlockingQueue<>(2);
+        ControllerBridge bridge = new ControllerBridge(0, "012345", (message, session) -> {
             if (message.startsWith("Waiting")) ready.countDown();
-            if (connected) paired.countDown();
+            if (session != null) pairs.add(session);
         });
         bridge.start();
         try {
@@ -43,18 +44,28 @@ public final class BridgeTest {
                 send(bad, "OC1 999999\n");
                 requireRejected(bad, "wrong code should be rejected");
             }
+            ControllerBridge.Session previous;
+            try (Socket first = new Socket("127.0.0.1", port)) {
+                send(first, "OC1 012345\n");
+                previous = pairs.poll(1, TimeUnit.SECONDS);
+                require(previous != null, "first pairing failed");
+            }
             try (Socket desktop = new Socket("127.0.0.1", port)) {
                 desktop.setSoTimeout(2200);
                 BufferedReader in = new BufferedReader(new InputStreamReader(desktop.getInputStream(), StandardCharsets.US_ASCII));
                 send(desktop, "OC1 ");
                 send(desktop, "012345\n");
                 require("OK".equals(in.readLine()), "missing handshake");
-                require(paired.await(1, TimeUnit.SECONDS), "connected state not sent");
-                bridge.key("KeyD", true);
-                bridge.key("KeyF", true);
-                bridge.key("Invalid", true);
-                bridge.key("KeyD", false);
-                bridge.releaseAll();
+                ControllerBridge.Session current = pairs.poll(1, TimeUnit.SECONDS);
+                require(current != null, "connected state not sent");
+                // Simulate a delayed main-thread disconnect callback.
+                previous.key("KeyK", true);
+                previous.releaseAll();
+                current.key("KeyD", true);
+                current.key("KeyF", true);
+                current.key("Invalid", true);
+                current.key("KeyD", false);
+                current.releaseAll();
                 require("D KeyD".equals(in.readLine()), "first press");
                 require("D KeyF".equals(in.readLine()), "simultaneous key press");
                 require("U KeyD".equals(in.readLine()), "release");

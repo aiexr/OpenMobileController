@@ -22,7 +22,7 @@ public final class ControllerActivity extends Activity {
     private TextView status;
     private TextView pairCode;
     private int generation;
-    private boolean connected;
+    private ControllerBridge.Session session;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -76,8 +76,8 @@ public final class ControllerActivity extends Activity {
         final int active = ++generation;
         bridge = new ControllerBridge(ControllerBridge.PORT, (message, paired) -> runOnUiThread(() -> {
             if (generation != active) return;
-            if (connected != paired) clear(false);
-            connected = paired;
+            if (session != paired) clear(false);
+            session = paired;
             status.setText(message);
         }));
         pairCode.setText("Pair  " + bridge.code());
@@ -94,7 +94,7 @@ public final class ControllerActivity extends Activity {
     private void closeBridge() {
         if (bridge != null) bridge.stop();
         bridge = null;
-        connected = false;
+        session = null;
         clear(false);
         status.setText("USB listener paused");
     }
@@ -120,7 +120,7 @@ public final class ControllerActivity extends Activity {
             held[lane] = 0;
             refresh(lane);
         }
-        if (emit && bridge != null) bridge.releaseAll();
+        if (emit && session != null) session.releaseAll();
     }
 
     private boolean touch(View surface, MotionEvent event) {
@@ -133,7 +133,7 @@ public final class ControllerActivity extends Activity {
                 fingers.put(id, lane);
                 if (held[lane]++ == 0) {
                     refresh(lane);
-                    if (bridge != null && connected) bridge.key(KEYS[lane], true);
+                    if (session != null) session.key(KEYS[lane], true);
                 }
                 break;
             case MotionEvent.ACTION_UP: case MotionEvent.ACTION_POINTER_UP:
@@ -142,7 +142,7 @@ public final class ControllerActivity extends Activity {
                     fingers.delete(id);
                     if (--held[released] == 0) {
                         refresh(released);
-                        if (bridge != null && connected) bridge.key(KEYS[released], false);
+                        if (session != null) session.key(KEYS[released], false);
                     }
                 }
                 break;

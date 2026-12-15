@@ -262,7 +262,8 @@ final class ControllerViewController: UIViewController {
             desktop = "In the desktop app, choose Keyboard, enter the code, then choose Test Input or Enable. The app uses iproxy for USB forwarding."
         case .trackpad, .tablet:
             let mode = transport.mode == .trackpad ? "Trackpad" : "Tablet"
-            desktop = "In the Mac desktop app, choose \(mode), enter the code, then choose Test Input or Enable. The app uses iproxy for USB forwarding."
+            let systems = transport.mode == .trackpad ? "Mac, Windows or Linux" : "Mac or Windows"
+            desktop = "In OpenController on \(systems), choose \(mode), enter the code, then click Test Input. For live input, click Stop, re-enter the code, then click Enable \(mode). The app uses iproxy for USB forwarding."
         case .gamepad:
             desktop = """
             In OpenController on your computer, choose Gamepad, enter the code below, then click Test Input. If the USB helper is missing, install iproxy on your computer.

@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 final class ControllerBridge {
     static final int PORT = 47823;
     private static final String END = "";
-    interface Status { void changed(String message, boolean connected); }
+    interface Status { void changed(String message, Session session); }
 
     private final int port;
     private final String code;
@@ -48,7 +48,7 @@ final class ControllerBridge {
                 listener.setReuseAddress(true);
                 listener.bind(new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), port));
                 server = listener;
-                status.changed("Waiting for USB companion", false);
+                status.changed("Waiting for USB companion", null);
             }
             while (!isStopped()) {
                 Socket socket = listener.accept();
@@ -63,7 +63,7 @@ final class ControllerBridge {
             }
         } catch (IOException ignored) {
             synchronized (this) {
-                if (!stopped) status.changed("USB listener unavailable", false);
+                if (!stopped) status.changed("USB listener unavailable", null);
             }
         }
     }
@@ -88,7 +88,7 @@ final class ControllerBridge {
                 output.add("OK\n");
                 ArrayBlockingQueue<String> frames = output;
                 worker("OC writer", () -> writeFrames(socket, out, frames));
-                status.changed("USB companion connected", true);
+                status.changed("USB companion connected", new Session(frames));
             }
             // The desktop sends no further bytes after authentication.
             if (in.read() != -1) throw new EOFException("unexpected desktop input");
@@ -102,7 +102,7 @@ final class ControllerBridge {
                     ArrayBlockingQueue<String> frames = output;
                     output = null;
                     if (frames != null) { frames.clear(); frames.offer(END); }
-                    if (!stopped) status.changed("Waiting for USB companion", false);
+                    if (!stopped) status.changed("Waiting for USB companion", null);
                 }
             }
         }
@@ -140,15 +140,25 @@ final class ControllerBridge {
         }
     }
 
-    void key(String key, boolean down) {
-        String frame = keyFrame(key, down);
-        if (frame != null) emit(frame);
-    }
+    // UI callbacks can lag behind a reconnect. Only the session that received
+    // a touch may send it, even if another desktop has already paired.
+    final class Session {
+        private final ArrayBlockingQueue<String> frames;
 
-    void releaseAll() { emit("R\n"); }
+        private Session(ArrayBlockingQueue<String> frames) { this.frames = frames; }
 
-    private synchronized void emit(String frame) {
-        if (!stopped && output != null && !output.offer(frame)) close(peer);
+        void key(String key, boolean down) {
+            String frame = keyFrame(key, down);
+            if (frame != null) emit(frame);
+        }
+
+        void releaseAll() { emit("R\n"); }
+
+        private void emit(String frame) {
+            synchronized (ControllerBridge.this) {
+                if (!stopped && output == frames && !frames.offer(frame)) close(peer);
+            }
+        }
     }
 
     synchronized void stop() {
