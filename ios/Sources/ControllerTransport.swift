@@ -47,7 +47,9 @@ final class ControllerTransport {
         parameters.requiredLocalEndpoint = .hostPort(
             host: NWEndpoint.Host("127.0.0.1"), port: NWEndpoint.Port(rawValue: 47823)!
         )
-        parameters.acceptLocalOnly = true
+        // USB forwarding arrives on loopback. A local-link filter can reject
+        // these connections before the listener receives the pairing code.
+        parameters.requiredInterfaceType = .loopback
 
         do {
             let listener = try NWListener(using: parameters)
