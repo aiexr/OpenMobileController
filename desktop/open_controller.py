@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
 import ctypes
 import getpass
 import platform
@@ -106,15 +106,22 @@ def run_session(
 ) -> None:
     if not PAIR_TOKEN.fullmatch(token):
         raise ValueError("Pairing code must contain exactly six digits.")
-    reader, keys = Frames(connection), Keys(emit)
+    reader = Frames(connection)
     connection.settimeout(PAIR_TIMEOUT)
     connection.sendall(f"OC1 {token}\n".encode("ascii"))
     if reader.read(PAIR_TIMEOUT) != b"OK":
         raise ProtocolError("Pairing rejected; check the code shown on the phone.")
+    if on_paired is not None:
+        on_paired()
+    read_keyboard_frames(reader.read, emit, idle_timeout=idle_timeout)
+
+
+def read_keyboard_frames(
+    read: Callable[[float], bytes | None], emit: Emit, *, idle_timeout: float = 15.0,
+) -> None:
+    keys = Keys(emit)
     try:
-        if on_paired is not None:
-            on_paired()
-        while (frame := reader.read(idle_timeout)) is not None:
+        while (frame := read(idle_timeout)) is not None:
             if frame == b"P":
                 continue
             if frame == b"R":
@@ -137,6 +144,19 @@ POINTER_MOTION = re.compile(rb"(M|S|A) (-?[0-9]{1,4}) (-?[0-9]{1,4})")
 PointerEmit = Callable[[str, int, int], None]
 
 
+@contextmanager
+def _pointer_cleanup(cleanup: Callable[[], None]) -> Iterator[None]:
+    """Report cleanup failures only when they aren't hiding a session failure."""
+    try:
+        yield
+    except BaseException:
+        with suppress(Exception):
+            cleanup()
+        raise
+    else:
+        cleanup()
+
+
 def run_pointer_session(
     connection: socket.socket, token: str, mode: str, emit: PointerEmit, *, idle_timeout: float = 15.0,
     on_paired: Callable[[], None] | None = None,
@@ -144,15 +164,21 @@ def run_pointer_session(
     if not PAIR_TOKEN.fullmatch(token) or mode not in ("trackpad", "tablet"):
         raise ValueError("Pointer pairing requires a six-digit code and one pointer mode.")
     reader = Frames(connection)
-    buttons = Keys(lambda button, down: emit(button, int(down), 0))
     connection.settimeout(PAIR_TIMEOUT)
     connection.sendall(f"OC2 {token}\n".encode("ascii"))
     if reader.read(PAIR_TIMEOUT) != b"OK":
         raise ProtocolError("Pointer pairing rejected; check the code and selected mode.")
-    try:
-        if on_paired is not None:
-            on_paired()
-        while (frame := reader.read(idle_timeout)) is not None:
+    if on_paired is not None:
+        on_paired()
+    read_pointer_frames(reader.read, mode, emit, idle_timeout=idle_timeout)
+
+
+def read_pointer_frames(
+    read: Callable[[float], bytes | None], mode: str, emit: PointerEmit, *, idle_timeout: float = 15.0,
+) -> None:
+    buttons = Keys(lambda button, down: emit(button, int(down), 0))
+    with _pointer_cleanup(buttons.release):
+        while (frame := read(idle_timeout)) is not None:
             if frame == b"P":
                 continue
             if frame == b"R":
@@ -183,8 +209,6 @@ def run_pointer_session(
                     raise PointerModeMismatch("Pointer modes do not match.")
                 raise ProtocolError("Pointer frame exceeds limits or does not match the selected mode.")
             emit(op, x, y)
-    finally:
-        buttons.release()
 
 
 def mac_double_click_interval() -> float:
@@ -210,7 +234,7 @@ def mac_double_click_interval() -> float:
 
 def mac_pointer() -> PointerEmit:
     if platform.system() != "Darwin":
-        raise OSError("Live pointer output is available on macOS only.")
+        raise OSError("CoreGraphics pointer output requires macOS.")
     cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
     u32, i32, ptr = ctypes.c_uint32, ctypes.c_int32, ctypes.c_void_p
@@ -323,39 +347,160 @@ def mac_pointer() -> PointerEmit:
     return emit
 
 
-def windows_keyboard() -> Emit:
-    from ctypes import wintypes as w
+def _windows_input():
+    # Win32 LONG and DWORD are 32-bit even on x64; ULONG_PTR follows pointer size.
+    u16, u32, i32 = ctypes.c_uint16, ctypes.c_uint32, ctypes.c_int32
 
     class KeyboardInput(ctypes.Structure):
         _fields_ = [
-            ("wVk", w.WORD), ("wScan", w.WORD), ("dwFlags", w.DWORD),
-            ("time", w.DWORD), ("dwExtraInfo", ctypes.c_size_t),
+            ("wVk", u16), ("wScan", u16), ("dwFlags", u32),
+            ("time", u32), ("dwExtraInfo", ctypes.c_size_t),
         ]
 
     class MouseInput(ctypes.Structure):
         _fields_ = [
-            ("dx", w.LONG), ("dy", w.LONG), ("mouseData", w.DWORD),
-            ("dwFlags", w.DWORD), ("time", w.DWORD), ("dwExtraInfo", ctypes.c_size_t),
+            ("dx", i32), ("dy", i32), ("mouseData", u32),
+            ("dwFlags", u32), ("time", u32), ("dwExtraInfo", ctypes.c_size_t),
         ]
 
     class HardwareInput(ctypes.Structure):
-        _fields_ = [("uMsg", w.DWORD), ("wParamL", w.WORD), ("wParamH", w.WORD)]
+        _fields_ = [("uMsg", u32), ("wParamL", u16), ("wParamH", u16)]
 
     class InputPayload(ctypes.Union):
         _fields_ = [("ki", KeyboardInput), ("mi", MouseInput), ("hi", HardwareInput)]
 
     class Input(ctypes.Structure):
-        _fields_ = [("type", w.DWORD), ("payload", InputPayload)]
+        _fields_ = [("type", u32), ("payload", InputPayload)]
 
     send_input = ctypes.WinDLL("user32", use_last_error=True).SendInput
-    send_input.argtypes = [w.UINT, ctypes.POINTER(Input), ctypes.c_int]
-    send_input.restype = w.UINT
+    send_input.argtypes = [u32, ctypes.POINTER(Input), ctypes.c_int]
+    send_input.restype = u32
+    event = Input()
+    address, size = ctypes.byref(event), ctypes.sizeof(Input)
+
+    def send() -> bool:
+        return send_input(1, address, size) == 1
+
+    return event, send
+
+
+def windows_pointer() -> PointerEmit:
+    event, send = _windows_input()
+    event.type = 0  # INPUT_MOUSE
+    mouse = event.payload.mi
+    MOVE, ABSOLUTE = 0x0001, 0x8000
+    WHEEL, HWHEEL, WHEEL_DELTA = 0x0800, 0x1000, 120
+    down_up = {"MouseL": (0x0002, 0x0004), "MouseR": (0x0008, 0x0010)}
+
+    def post(flags: int, dx: int = 0, dy: int = 0, data: int = 0) -> None:
+        mouse.dx, mouse.dy = dx, dy
+        mouse.dwFlags, mouse.mouseData = flags, data  # DWORD preserves signed wheel bits.
+        if not send():
+            raise OSError("Windows refused the pointer event.")
+
+    def absolute(value: int) -> int:
+        return (value * 65535 + 4999) // 9999
+
+    def emit(op: str, x: int, y: int) -> None:
+        if op == "M":
+            post(MOVE, x, y)
+        elif op == "A":
+            post(MOVE | ABSOLUTE, absolute(x), absolute(y))
+        elif op == "S":
+            if y:
+                post(WHEEL, data=y * WHEEL_DELTA)
+            if x:
+                post(HWHEEL, data=x * WHEEL_DELTA)
+        else:
+            down, up = down_up[op]
+            post(down if x else up)
+
+    return emit
+
+
+def live_pointer() -> PointerEmit:
+    host = platform.system()
+    if host == "Darwin":
+        return mac_pointer()
+    if host == "Windows":
+        return windows_pointer()
+    raise OSError("Live pointer output is available on macOS and Windows only.")
+
+
+@contextmanager
+def linux_trackpad() -> Iterator[PointerEmit]:
+    try:
+        from evdev import ecodes
+        from evdev.uinput import UInput, UInputError
+    except ImportError as exc:
+        raise OSError("Linux Trackpad output requires the optional Python evdev package.") from exc
+
+    codes = {"MouseL": ecodes.BTN_LEFT, "MouseR": ecodes.BTN_RIGHT}
+    capabilities = {
+        ecodes.EV_KEY: list(codes.values()),
+        ecodes.EV_REL: [ecodes.REL_X, ecodes.REL_Y, ecodes.REL_WHEEL, ecodes.REL_HWHEEL],
+    }
+    try:
+        device = UInput(capabilities, name="OpenController Trackpad", bustype=ecodes.BUS_VIRTUAL,
+                        vendor=0, product=0, devnode="/dev/uinput")
+    except (OSError, UInputError) as exc:
+        raise OSError(f"Could not open /dev/uinput with your current access: {exc}") from exc
+
+    def post_button(name: str, down: bool) -> None:
+        device.write(ecodes.EV_KEY, codes[name], int(down))
+        device.syn()
+
+    # Track actual output separately from phone state. Keys records the down
+    # before write and forgets it only after the up and its syn both succeed.
+    buttons = Keys(post_button)
+
+    def emit(op: str, x: int, y: int) -> None:
+        if op in codes:
+            (buttons.down if x else buttons.up)(op)
+            return
+        if op == "M":
+            if x:
+                device.write(ecodes.EV_REL, ecodes.REL_X, x)
+            if y:
+                device.write(ecodes.EV_REL, ecodes.REL_Y, y)
+        elif op == "S":
+            if y:
+                device.write(ecodes.EV_REL, ecodes.REL_WHEEL, y)
+            if x:
+                device.write(ecodes.EV_REL, ecodes.REL_HWHEEL, x)
+        else:
+            raise ValueError("Linux Trackpad supports relative pointer input only.")
+        if x or y:
+            device.syn()
+
+    with _pointer_cleanup(device.close), _pointer_cleanup(buttons.release):
+        yield emit
+
+
+@contextmanager
+def _native_pointer_output() -> Iterator[PointerEmit]:
+    yield live_pointer()
+
+
+def live_pointer_output(mode: str) -> AbstractContextManager[PointerEmit]:
+    # Reject unsupported modes before prompting or connecting, but defer all
+    # native setup until the caller actually enters the output context.
+    if platform.system() == "Linux":
+        if mode != "trackpad":
+            raise OSError("Live Tablet is unsupported on Linux. Use --pointer tablet to preview or --emit-pointer trackpad for relative input.")
+        return linux_trackpad()
+    return _native_pointer_output()
+
+
+def windows_keyboard() -> Emit:
+    event, send = _windows_input()
+    event.type = 1  # INPUT_KEYBOARD
+    keyboard = event.payload.ki
 
     def emit(key: str, down: bool) -> None:
-        scan = 0x39 if key == "Space" else WINDOWS_SCAN[key[-1]]
-        flags = 0x0008 | (0 if down else 0x0002)  # SCANCODE | optional KEYUP.
-        event = Input(1, InputPayload(ki=KeyboardInput(0, scan, flags, 0, 0)))
-        if send_input(1, ctypes.byref(event), ctypes.sizeof(Input)) != 1:
+        keyboard.wScan = 0x39 if key == "Space" else WINDOWS_SCAN[key[-1]]
+        keyboard.dwFlags = 0x0008 | (0 if down else 0x0002)  # SCANCODE | optional KEYUP.
+        if not send():
             raise OSError(ctypes.get_last_error(), "Windows refused the key event.")
 
     return emit
@@ -432,6 +577,21 @@ def live_keyboard() -> Iterator[Emit]:
 
 MIDI_PAD_ORDER = tuple("Key" + letter for letter in "QWERTYUIOPASDFGHJKLZXCVBNM") + ("Space",)
 MIDI_PAD_OFFSETS = {key: offset for offset, key in enumerate(MIDI_PAD_ORDER)}
+MIDI_BASE_MAX = 128 - len(MIDI_PAD_ORDER)
+DEFAULT_MIDI_SETTINGS = (48, 1, 100)  # Base note, channel, note-on velocity.
+
+
+class CoreMIDIError(OSError):
+    """CoreMIDI could not initialize, send, or dispose of the virtual source."""
+
+
+def validate_midi_settings(base: int, channel: int, velocity: int) -> None:
+    if not 0 <= base <= MIDI_BASE_MAX:
+        raise ValueError(f"MIDI base must be 0–{MIDI_BASE_MAX} so all pads fit within notes 0–127.")
+    if not 1 <= channel <= 16:
+        raise ValueError("MIDI channel must be 1–16.")
+    if not 1 <= velocity <= 127:
+        raise ValueError("MIDI velocity must be 1–127.")
 
 
 def midi_note_word(key: str, down: bool, base: int, channel: int, velocity: int) -> int:
@@ -446,55 +606,66 @@ def mac_midi(
 ) -> Iterator[Emit]:
     if platform.system() != "Darwin":
         raise OSError("Live MIDI output is available on macOS only.")
-    if not (0 <= base <= 101 and 1 <= channel <= 16 and 1 <= velocity <= 127):
-        raise ValueError("MIDI base must be 0–101, channel 1–16 and velocity 1–127.")
-    cm = ctypes.CDLL("/System/Library/Frameworks/CoreMIDI.framework/CoreMIDI")
-    cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
-    libc = ctypes.CDLL(None)
+    validate_midi_settings(base, channel, velocity)
     u32, i32, u64, ptr = ctypes.c_uint32, ctypes.c_int32, ctypes.c_uint64, ctypes.c_void_p
     u32p = ctypes.POINTER(u32)
-    for library, symbol, argtypes, restype in (
-        (cm, "MIDIClientCreate", [ptr, ptr, ptr, u32p], i32),
-        (cm, "MIDIClientDispose", [u32], i32),
-        (cm, "MIDISourceCreateWithProtocol", [u32, ptr, i32, u32p], i32),
-        (cm, "MIDIEndpointDispose", [u32], i32),
-        (cm, "MIDIEventListInit", [ptr, i32], ptr),
-        (cm, "MIDIEventListAdd", [ptr, ctypes.c_size_t, ptr, u64, ctypes.c_size_t, u32p], ptr),
-        (cm, "MIDIReceivedEventList", [u32, ptr], i32),
-        (cf, "CFStringCreateWithCString", [ptr, ctypes.c_char_p, u32], ptr),
-        (cf, "CFRelease", [ptr], None),
-        (libc, "mach_absolute_time", [], u64),
-    ):
-        fn = getattr(library, symbol)
-        fn.argtypes, fn.restype = argtypes, restype
-    def check(status: int, action: str) -> None:
-        if status == -10833:  # kMIDINoConnection
-            raise OSError(f"CoreMIDI {action} could not connect to the MIDI service (-10833). Try a regular Terminal in your Mac login session.")
-        if status:
-            raise OSError(f"CoreMIDI {action} failed (OSStatus {status}).")
+    try:
+        cm = ctypes.CDLL("/System/Library/Frameworks/CoreMIDI.framework/CoreMIDI")
+        cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        libc = ctypes.CDLL(None)
+        for library, symbol, argtypes, restype in (
+            (cm, "MIDIClientCreate", [ptr, ptr, ptr, u32p], i32),
+            (cm, "MIDIClientDispose", [u32], i32),
+            (cm, "MIDISourceCreateWithProtocol", [u32, ptr, i32, u32p], i32),
+            (cm, "MIDIEndpointDispose", [u32], i32),
+            (cm, "MIDIEventListInit", [ptr, i32], ptr),
+            (cm, "MIDIEventListAdd", [ptr, ctypes.c_size_t, ptr, u64, ctypes.c_size_t, u32p], ptr),
+            (cm, "MIDIReceivedEventList", [u32, ptr], i32),
+            (cf, "CFStringCreateWithCString", [ptr, ctypes.c_char_p, u32], ptr),
+            (cf, "CFRelease", [ptr], None),
+            (libc, "mach_absolute_time", [], u64),
+        ):
+            fn = getattr(library, symbol)
+            fn.argtypes, fn.restype = argtypes, restype
+    except (OSError, AttributeError) as exc:
+        raise CoreMIDIError(f"CoreMIDI initialization failed: required macOS MIDI APIs unavailable ({exc}).") from exc
 
-    # Use CoreMIDI's packet builders; there is no hard-coded struct layout.
-    # The aligned buffer only needs to contain one 32-bit UMP word per call.
-    buffer = (u64 * 8)()
+    def check(status: int, action: str) -> None:
+        if not status:
+            return
+        message = f"CoreMIDI {action} failed (OSStatus {status})."
+        if status == -10833:  # kMIDINoConnection
+            message += " Could not connect to the MIDI service. Try from your logged-in Mac desktop or Terminal."
+        raise CoreMIDIError(message)
+
+    # Use CoreMIDI's builders rather than hard-coding the packet layout.
+    # Allocate the aligned one-word message buffer only if a note is sent.
+    buffer = None
     protocol = 1  # kMIDIProtocol_1_0
     with ExitStack() as cleanup:
         label = cf.CFStringCreateWithCString(None, name.encode("utf-8"), 0x08000100)
         if not label:
-            raise OSError("CoreMIDI source name allocation failed.")
+            raise CoreMIDIError("CoreMIDI initialization failed: could not allocate the source name.")
         cleanup.callback(cf.CFRelease, label)
         client, endpoint = u32(), u32()
-        check(cm.MIDIClientCreate(label, None, None, ctypes.byref(client)), "client creation")
+        check(cm.MIDIClientCreate(label, None, None, ctypes.byref(client)), "initialization (client creation)")
         cleanup.callback(lambda: check(cm.MIDIClientDispose(client.value), "client disposal"))
-        check(cm.MIDISourceCreateWithProtocol(client.value, label, protocol, ctypes.byref(endpoint)), "source creation")
+        check(
+            cm.MIDISourceCreateWithProtocol(client.value, label, protocol, ctypes.byref(endpoint)),
+            "initialization (source creation)",
+        )
         cleanup.callback(lambda: check(cm.MIDIEndpointDispose(endpoint.value), "source disposal"))
 
         def emit(key: str, down: bool) -> None:
+            nonlocal buffer
+            if buffer is None:
+                buffer = (u64 * 8)()
             word = u32(midi_note_word(key, down, base, channel, velocity))
             packet = cm.MIDIEventListInit(buffer, protocol)
             if not packet or not cm.MIDIEventListAdd(
                 buffer, ctypes.sizeof(buffer), packet, libc.mach_absolute_time(), 1, ctypes.byref(word)
             ):
-                raise OSError("CoreMIDI could not build the MIDI message.")
+                raise CoreMIDIError("CoreMIDI could not build the MIDI message.")
             check(cm.MIDIReceivedEventList(endpoint.value, buffer), "send")
 
         yield emit
@@ -524,12 +695,14 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Log input without changing desktop state (default).")
     mode.add_argument("--emit-keys", action="store_true", help="Opt into real local input on supported hosts.")
-    mode.add_argument("--emit-pointer", choices=("trackpad", "tablet"), help="Opt into live macOS pointer output.")
+    mode.add_argument("--emit-pointer", choices=("trackpad", "tablet"), help="Opt into live local pointer output on macOS, Windows or Linux (Trackpad only on Linux).")
     mode.add_argument("--pointer", choices=("trackpad", "tablet"), help="Preview an OC2 pointer session without emitting OS input.")
     mode.add_argument("--emit-midi", action="store_true", help="Route OC1 pad presses to the OpenController MIDI source (macOS).")
-    parser.add_argument("--midi-base", type=int, default=48, help="Note number for the Q pad (default: 48).")
-    parser.add_argument("--midi-channel", type=int, default=1, help="MIDI channel, 1–16 (default: 1).")
-    parser.add_argument("--midi-velocity", type=int, default=100, help="Note-on velocity, 1–127 (default: 100).")
+    mode.add_argument("--check-midi", action="store_true", help="Check macOS CoreMIDI source creation and cleanup without sending notes or connecting to the phone.")
+    base, channel, velocity = DEFAULT_MIDI_SETTINGS
+    parser.add_argument("--midi-base", type=int, default=base, help=f"Note number for the Q pad, 0–{MIDI_BASE_MAX} (default: {base}).")
+    parser.add_argument("--midi-channel", type=int, default=channel, help=f"MIDI channel, 1–16 (default: {channel}).")
+    parser.add_argument("--midi-velocity", type=int, default=velocity, help=f"Note-on velocity, 1–127 (default: {velocity}).")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Local iproxy port (default: 47823).")
     parser.add_argument("--idle-timeout", type=float, default=15.0, help="Seconds without a frame before disconnection (default: 15).")
     args = parser.parse_args(argv)
@@ -538,10 +711,21 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= args.idle_timeout <= 300:
         parser.error("idle timeout must be between 1 and 300 seconds")
 
-    if args.emit_midi and not (0 <= args.midi_base <= 101 and 1 <= args.midi_channel <= 16 and 1 <= args.midi_velocity <= 127):
-        parser.error("MIDI base must be 0–101, channel 1–16 and velocity 1–127")
+    midi_settings = args.midi_base, args.midi_channel, args.midi_velocity
+    if args.emit_midi or args.check_midi:
+        try:
+            validate_midi_settings(*midi_settings)
+        except ValueError as exc:
+            parser.error(str(exc))
 
     try:
+        if args.check_midi:
+            with mac_midi(*midi_settings):
+                pass  # Exercise source setup and disposal, not note delivery.
+            print("CoreMIDI ready: temporary OpenController MIDI source created and removed. "
+                  "No notes sent; phone and DAW delivery were not tested.")
+            return 0
+        pointer_output = live_pointer_output(args.emit_pointer) if args.emit_pointer else None
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
             token = getpass.getpass("Six-digit code from the phone: ")
@@ -553,14 +737,14 @@ def main(argv: list[str] | None = None) -> int:
                 emit = cleanup.enter_context(live_keyboard())
                 print("Live local keyboard input enabled. Press Ctrl+C to stop.", file=sys.stderr)
             elif args.emit_midi:
-                emit = cleanup.enter_context(mac_midi(args.midi_base, args.midi_channel, args.midi_velocity))
-                print("MIDI enabled. Select OpenController MIDI in your DAW. Press Ctrl+C to stop.", file=sys.stderr)
+                emit = cleanup.enter_context(mac_midi(*midi_settings))
+                print("CoreMIDI source open. Select OpenController MIDI in your DAW. Press Ctrl+C to stop.", file=sys.stderr)
             conn = cleanup.enter_context(socket.create_connection((LOOPBACK, args.port), timeout=PAIR_TIMEOUT))
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             pointer_mode = args.pointer or args.emit_pointer
             if pointer_mode:
-                if args.emit_pointer:
-                    pointer = mac_pointer()
+                if pointer_output is not None:
+                    pointer = cleanup.enter_context(pointer_output)
                     print("Live local pointer input enabled. Press Ctrl+C to stop.", file=sys.stderr)
                 else:
                     pointer = lambda op, x, y: print(f"{op} {x} {y}", flush=True)

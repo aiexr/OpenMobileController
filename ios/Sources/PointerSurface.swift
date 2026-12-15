@@ -3,12 +3,14 @@ import CoreMotion
 
 final class PointerSurface: UIView {
     var onFrame: ((PointerFrame) -> Void)?
+    var onHover: ((PointerFrame?) -> Void)?
     var onDown: ((String) -> Void)?
     var onUp: ((String) -> Void)?
     var onReset: (() -> Void)?
     var mode: PointerMode = .keyboard {
         didSet {
             clear(emit: false)
+            refreshPencilHover()
             dragButton.isHidden = mode != .trackpad
             refreshAimButton()
             tabletSettings.isHidden = mode != .tablet
@@ -29,10 +31,32 @@ final class PointerSurface: UIView {
         didSet { if oldValue != gyroEnabled { refreshAimButton() } }
     }
     var connected = false {
-        didSet { if oldValue != connected { refreshAimButton() } }
+        didSet {
+            if oldValue != connected {
+                refreshAimButton()
+                refreshPencilHover()
+            }
+        }
     }
+    static var canOfferPencilHover: Bool {
+        if #available(iOS 16.1, *) { return UIDevice.current.userInterfaceIdiom == .pad }
+        return false
+    }
+    var followsPencilHover = UserDefaults.standard.bool(forKey: "tablet.followPencilHover") {
+        didSet {
+            UserDefaults.standard.set(followsPencilHover, forKey: "tablet.followPencilHover")
+            refreshPencilHover()
+        }
+    }
+
+    private func refreshPencilHover() {
+        area.setHoverEnabled(PencilHover.enabled(mode: mode, connected: connected,
+                                                 optedIn: followsPencilHover, available: Self.canOfferPencilHover))
+    }
+
     private let tabletSettings = UIButton(type: .system)
     private let areaOutline = UIView()
+    private weak var tabletAreaEditor: TabletAreaEditor?
     private(set) var tabletArea: TabletArea = {
         let d = UserDefaults.standard
         func value(_ key: String, _ fallback: CGFloat) -> CGFloat {
@@ -104,8 +128,10 @@ final class PointerSurface: UIView {
         super.layoutSubviews()
         let footer = mode == .keyboard ? 0 : min(55, bounds.height * 0.35)
         let nextArea = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - footer))
-        if area.frame != nextArea, area.isTracking || dragButton.pressed || aimButton.pressed {
-            clear(emit: true)
+        if area.frame != nextArea {
+            onHover?(nil)
+            if area.isTracking || dragButton.pressed || aimButton.pressed { clear(emit: true) }
+            tabletAreaEditor?.preview.setNeedsDisplay()
         }
         area.frame = nextArea
         areaOutline.frame = tabletArea.frame(in: area.bounds)
@@ -167,7 +193,8 @@ final class PointerSurface: UIView {
         while let candidate = responder, !(candidate is UIViewController) { responder = candidate.next }
         guard let controller = responder as? UIViewController, controller.presentedViewController == nil else { return }
         clear(emit: true)
-        let editor = TabletAreaEditor(area: tabletArea)
+        let editor = TabletAreaEditor(area: tabletArea, canvas: area)
+        tabletAreaEditor = editor
         editor.onChange = { [weak self] value in
             guard let self else { return }
             self.tabletArea = value
@@ -196,6 +223,7 @@ private final class PointerTouchArea: UIView {
     private var motion = TrackpadMotion<UITouch>()
     private var tap = TrackpadTap<UITouch>()
     private var pen: UITouch?
+    private var hover: UIHoverGestureRecognizer?
     var isTracking: Bool { !contacts.isEmpty || pen != nil }
 
     override init(frame: CGRect) {
@@ -208,7 +236,34 @@ private final class PointerTouchArea: UIView {
 
     func suppressTap() { tap.cancelClick() }
 
+    func setHoverEnabled(_ enabled: Bool) {
+        if !enabled {
+            if let hover { removeGestureRecognizer(hover) }
+            hover = nil
+            owner?.onHover?(nil)
+        } else if hover == nil {
+            let gesture = UIHoverGestureRecognizer(target: self, action: #selector(pencilHovered(_:)))
+            gesture.allowedTouchTypes = [UITouch.TouchType.pencil.rawValue as NSNumber]
+            gesture.cancelsTouchesInView = false
+            gesture.delaysTouchesBegan = false
+            gesture.delaysTouchesEnded = false
+            hover = gesture
+            addGestureRecognizer(gesture)
+        }
+    }
+
+    @objc private func pencilHovered(_ gesture: UIHoverGestureRecognizer) {
+        guard gesture === hover, let owner else { return }
+        guard gesture.state == .began || gesture.state == .changed else {
+            owner.onHover?(nil)
+            return
+        }
+        owner.onHover?(PencilHover.position(gesture.location(in: self),
+                                            in: owner.tabletArea.frame(in: bounds), touching: pen != nil))
+    }
+
     func clear() {
+        owner?.onHover?(nil)
         contacts.removeAll(keepingCapacity: true)
         motion.reset()
         tap.reset()
@@ -228,6 +283,7 @@ private final class PointerTouchArea: UIView {
         switch owner?.mode {
         case .tablet:
             guard let owner, pen == nil, bounds.width > 0, bounds.height > 0 else { return }
+            owner.onHover?(nil)
             let active = owner.tabletArea.frame(in: bounds)
             guard let first = touches.filter({ active.contains($0.location(in: self)) })
                 .min(by: { $0.timestamp < $1.timestamp }) else { return }
@@ -330,13 +386,52 @@ private final class PointerButton: UIButton {
     }
 }
 
+private final class TabletAreaPreview: UIView {
+    private weak var canvas: UIView?
+    var area = TabletArea() {
+        didSet { setNeedsDisplay() }
+    }
+
+    init(canvas: UIView) {
+        self.canvas = canvas
+        super.init(frame: .zero)
+        isOpaque = false
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        contentMode = .redraw
+    }
+
+    required init?(coder: NSCoder) { fatalError("Storyboard initialization is not supported") }
+
+    override func draw(_ rect: CGRect) {
+        guard let size = canvas?.bounds.size, size.width > 0, size.height > 0,
+              let context = UIGraphicsGetCurrentContext() else { return }
+        let scale = min(min(bounds.width, 216) / size.width, bounds.height / size.height)
+        let width = size.width * scale
+        let height = size.height * scale
+        let outline = CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2,
+                             width: width, height: height)
+        let active = area.frame(in: outline)
+
+        context.clip(to: outline)
+        context.setStrokeColor(UIColor.secondaryLabel.cgColor)
+        context.stroke(outline, width: 2)
+        context.setFillColor(UIColor.systemTeal.withAlphaComponent(0.16).cgColor)
+        context.fill(active)
+        context.setStrokeColor(UIColor.systemTeal.cgColor)
+        context.stroke(active, width: 2)
+    }
+}
+
 private final class TabletAreaEditor: UIViewController {
     var onChange: ((TabletArea) -> Void)?
+    let preview: TabletAreaPreview
     private var area: TabletArea
     private var controls: [UISlider] = []
 
-    init(area: TabletArea) {
+    init(area: TabletArea, canvas: UIView) {
         self.area = area
+        preview = TabletAreaPreview(canvas: canvas)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -366,10 +461,23 @@ private final class TabletAreaEditor: UIViewController {
             fields.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
             fields.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
         ])
+        fields.addArrangedSubview(preview)
+        preview.heightAnchor.constraint(equalToConstant: 64).isActive = true
+        let help = UILabel()
+        help.text = "Teal shows the active area. Position is a percentage of the space left over in that direction. Full width or height disables its position slider."
+        help.font = .preferredFont(forTextStyle: .footnote)
+        help.textColor = .secondaryLabel
+        help.numberOfLines = 0
+        help.adjustsFontForContentSizeCategory = true
+        fields.addArrangedSubview(help)
+
         for (index, name) in ["Width", "Height", "Horizontal position", "Vertical position"].enumerated() {
             let label = UILabel()
             label.text = name
             label.font = .preferredFont(forTextStyle: .body)
+            label.numberOfLines = 0
+            label.adjustsFontForContentSizeCategory = true
+            label.isAccessibilityElement = false
             label.setContentHuggingPriority(.required, for: .horizontal)
             let control = UISlider()
             control.minimumValue = index < 2 ? 0.15 : 0
@@ -380,7 +488,10 @@ private final class TabletAreaEditor: UIViewController {
             let row = UIStackView(arrangedSubviews: [label, control])
             row.alignment = .center
             row.spacing = 12
-            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            NSLayoutConstraint.activate([
+                control.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+                control.widthAnchor.constraint(greaterThanOrEqualTo: row.widthAnchor, multiplier: 0.45)
+            ])
             fields.addArrangedSubview(row)
         }
         sync()
@@ -389,9 +500,11 @@ private final class TabletAreaEditor: UIViewController {
     private func sync() {
         for (control, value) in zip(controls, [area.width, area.height, area.horizontal, area.vertical]) {
             control.value = Float(value)
+            control.accessibilityValue = control.value.formatted(.percent.precision(.fractionLength(0)))
         }
         controls[2].isEnabled = area.width < 0.999
         controls[3].isEnabled = area.height < 0.999
+        preview.area = area
     }
 
     @objc private func changed() {

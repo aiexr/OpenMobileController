@@ -25,9 +25,13 @@ You'll need both apps and the separate [`iproxy` USB helper](desktop/README.md#d
   <img src="docs/media/desktop-macos.png" width="392" alt="OpenController Mac desktop preview in Keyboard mode, with a pairing field and Test Input and Enable Keyboard buttons">
 </p>
 
+On builds with **Try without a phone**, use it to preview a Keyboard-to-Trackpad switch offline. With compatible apps on both devices, **Follow iPhone** detects the mode for preview. [Check which USB setup to use](docs/usb-quickstart.md#match-the-builds).
+
 ## Compatibility
 
 The Apple silicon Mac, Windows x64 and Linux x64 builds support **Keyboard** with [4K, 7K, Taiko, IIDX and SDVX layouts](ios/README.md). The Mac app also previews Trackpad, Tablet and MIDI. For Trackpad and Tablet, choose the same mode on both devices.
+
+The [desktop source](desktop/README.md#desktop-app) also supports optional pointer output and experimental Gamepad previews.
 
 [Handbook](docs/index.md) · [Input modes](docs/output-modes.md) · [Wired testing](docs/wired-test.md)
 

@@ -11,7 +11,7 @@ final class ControllerTransport {
     let code = ControllerTransport.makeCode()
     private(set) var connected = false
     var onStatus: ((String, Bool) -> Void)?
-    private var mode: PointerMode = .keyboard
+    private(set) var mode: PointerMode = .keyboard
     private var listener: NWListener?
     private var peer: NWConnection?
     private var drainingPeer: NWConnection?
@@ -19,6 +19,7 @@ final class ControllerTransport {
     private var timer: DispatchSourceTimer?
     private var pairTimeout: DispatchWorkItem?
     private var pendingSends = 0
+    private var hover = PencilHover()
     private var retryAfter = DispatchTime.now()
 
     private static func makeCode() -> String {
@@ -93,7 +94,12 @@ final class ControllerTransport {
     }
 
     private var waitingMessage: String {
-        mode == .keyboard ? "Waiting for USB companion" : "Connect desktop in " + (mode == .trackpad ? "Trackpad" : "Tablet") + " mode"
+        switch mode {
+        case .keyboard: return "Waiting for USB companion"
+        case .trackpad: return "Connect desktop in Trackpad mode"
+        case .tablet: return "Connect desktop in Tablet mode"
+        case .gamepad: return "Connect desktop in Gamepad mode"
+        }
     }
 
     private func finishPeer() {
@@ -101,8 +107,8 @@ final class ControllerTransport {
         let needsRelease = connected
         clearPeer()
         if needsRelease, let previous {
-            // Best effort. The receiver also releases all currently held keys
-            // on EOF, timeout and protocol failure.
+            // Best effort. The receiver also neutralizes input on EOF,
+            // timeout and protocol failure.
             drainingPeer = previous
             let close = { [weak self, weak previous] in
                 guard let previous, self?.drainingPeer === previous else { return }
@@ -117,7 +123,12 @@ final class ControllerTransport {
     }
 
     private func supportsButton(_ key: String) -> Bool {
-        (key == "MouseL" || key == "MouseR") == (mode != .keyboard)
+        let mouse = key == "MouseL" || key == "MouseR"
+        switch mode {
+        case .keyboard: return !mouse
+        case .trackpad, .tablet: return mouse
+        case .gamepad: return false
+        }
     }
 
     func down(_ key: String) { if supportsButton(key) { emit("D \(key)\n") } }
@@ -130,7 +141,28 @@ final class ControllerTransport {
         default: break
         }
     }
-    func releaseAll() { emit("R\n") }
+
+    func pencilHover(_ frame: PointerFrame?) {
+        guard mode == .tablet, connected else { return }
+        hover.update(frame)
+        flushHover()
+    }
+
+    private func flushHover() {
+        guard mode == .tablet, connected, let frame = hover.takeIfReady(pendingSends: pendingSends) else { return }
+        emit(frame.wire)
+    }
+
+    func gamepadFrame(_ frame: GamepadFrame) {
+        if mode == .gamepad { emit(frame.wire) }
+    }
+
+    // OC1/OC2 use R as an in-session reset. In OCG it ends the session;
+    // the gamepad surface resets in place with individual neutral frames.
+    func releaseAll() {
+        hover = PencilHover()
+        if mode != .gamepad { emit("R\n") }
+    }
 
     private func accept(_ connection: NWConnection) {
         guard listener != nil, peer == nil, drainingPeer == nil, DispatchTime.now() >= retryAfter else {
@@ -173,20 +205,23 @@ final class ControllerTransport {
                 return
             }
             self.incoming.append(data)
-            guard self.incoming.count <= expected.count, expected.starts(with: self.incoming) else {
-                self.disconnect(connection, badCode: true)
-                return
-            }
-            guard self.incoming.count == expected.count else {
+            let response: String
+            switch self.mode.pairing(self.incoming, code: self.code) {
+            case .waiting:
                 self.receiveCode(connection)
                 return
+            case .rejected:
+                self.disconnect(connection, badCode: true)
+                return
+            case .accepted(let reply):
+                response = reply
             }
 
             self.pairTimeout?.cancel()
             self.pairTimeout = nil
             // Queue OK first, so even touches handled immediately afterward
             // cannot overtake the handshake in the TCP stream.
-            self.write("OK\n", to: connection)
+            self.write(response, to: connection)
             self.publish(.connected, "USB companion connected")
             self.startHeartbeat()
             self.watchForClose(connection)
@@ -224,7 +259,11 @@ final class ControllerTransport {
         connection.send(content: Data(line.utf8), completion: .contentProcessed { [weak self, weak connection] error in
             guard let self, let connection, self.peer === connection else { return }
             self.pendingSends -= 1
-            if error != nil { self.disconnect(connection) }
+            if error != nil {
+                self.disconnect(connection)
+            } else {
+                self.flushHover()
+            }
         })
     }
 
@@ -237,6 +276,7 @@ final class ControllerTransport {
     }
 
     private func clearPeer() {
+        hover = PencilHover()
         peer = nil
         pendingSends = 0
         incoming.removeAll(keepingCapacity: true)

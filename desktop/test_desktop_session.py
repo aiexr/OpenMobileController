@@ -56,7 +56,218 @@ class DesktopSessionTests(TestCase):
         ):
             session.run("012345")
         self.assertTrue(session.paired.is_set())
-        self.assertEqual(session.last_edge(), ("KeyD", True))
+        self.assertEqual(session.last_input_status(), "D pressed")
+
+    def test_follow_phone_pairs_once_and_routes_all_modes_without_live_output(self):
+        examples = {
+            "keyboard": (b"D KeyD\n", "D released"),
+            "trackpad": (b"M 3 -4\n", "Move: 3, -4"),
+            "tablet": (b"A 7 8\n", "Position: 7, 8"),
+            "gamepad": (b"J R 1 2\nR\n", "Gamepad preview: Right stick X 1, Y 2"),
+        }
+        for mode, (frame, status) in examples.items():
+            with self.subTest(mode=mode):
+                session = gui.DesktopSession(live=False, manual=True, mode="auto")
+                conn = mock.MagicMock()
+                conn.__enter__.return_value = conn
+                # Split the handshake and put the first real frame in the same
+                # packet as its remainder. This must use one buffered reader.
+                payload = bytearray(f"K {mode}\n".encode() + frame)
+                def next_frame(maximum):
+                    chunk = bytes(payload[:maximum])
+                    del payload[:maximum]
+                    return chunk
+                call = 0
+                def receive(maximum):
+                    nonlocal call
+                    call += 1
+                    return b"O" if call == 1 else next_frame(maximum)
+                conn.recv.side_effect = receive
+                with (
+                    mock.patch.object(gui, "connect", return_value=conn) as connect,
+                    mock.patch.object(gui, "live_keyboard", side_effect=AssertionError),
+                    mock.patch.object(gui, "live_pointer_output", side_effect=AssertionError),
+                    mock.patch.object(gui, "mac_midi", side_effect=AssertionError),
+                    mock.patch.object(gui.gamepad, "linux_gamepad", side_effect=AssertionError),
+                ):
+                    session.run("012345")
+                connect.assert_called_once_with(47823, None, session.cancel)
+                conn.sendall.assert_called_once_with(b"OCA 012345\n")
+                self.assertTrue(session.paired.is_set())
+                self.assertEqual(session.detected_mode, mode)
+                self.assertEqual(session.last_input_status(), status)
+
+    def test_follow_phone_fail_closed_for_unknown_or_legacy_ack_and_live_use(self):
+        with self.assertRaisesRegex(ValueError, "Choose a specific mode"):
+            gui.DesktopSession(live=True, manual=True, mode="auto")
+        for response in (b"OK\nD KeyD\n", b"OK unknown\n", b""):
+            with self.subTest(response=response):
+                session = gui.DesktopSession(live=False, manual=True, mode="auto")
+                conn = mock.MagicMock()
+                conn.__enter__.return_value = conn
+                conn.recv.return_value = response
+                with mock.patch.object(gui, "connect", return_value=conn):
+                    with self.assertRaises(gui.ProtocolError) as caught:
+                        session.run("012345")
+                self.assertFalse(session.paired.is_set())
+                self.assertIsNone(session.detected_mode)
+                self.assertIsNone(session.last_input_status())
+                self.assertIn("choose the mode manually", gui.session_status_after(session, caught.exception))
+
+    def test_legacy_hint_only_on_missing_mode_or_disconnect(self):
+        for reply in (b"", b"OK\nD KeyD\n", ConnectionResetError(), b"OK fake\n", b"OK track"):
+            with self.subTest(reply=reply):
+                session = gui.DesktopSession(live=False, manual=True, mode="auto")
+                conn = mock.MagicMock()
+                conn.__enter__.return_value = conn
+                conn.recv.side_effect = [reply, b""]
+                with mock.patch.object(gui, "connect", return_value=conn) as connect:
+                    with self.assertRaises(gui.ProtocolError) as caught:
+                        session.run("012345")
+                connect.assert_called_once()
+                conn.sendall.assert_called_once_with(b"OCA 012345\n")
+                self.assertFalse(session.paired.is_set())
+                self.assertIsNone(session.last_input_status())
+                hint = gui.session_status_after(session, caught.exception)
+                self.assertEqual("Test Keyboard" in hint, reply not in (b"OK fake\n", b"OK track"))
+                self.assertNotIn("012345", hint)
+
+    def test_compatibility_test_is_preview_only_and_requires_explicit_keyboard_ack(self):
+        for mode, live in (("auto", True), ("keyboard", False), ("trackpad", True)):
+            with self.assertRaisesRegex(ValueError, "preview only"):
+                gui.DesktopSession(live=live, manual=True, mode=mode, keyboard_test=True)
+        for reply in (b"OK keyboard\nD KeyD\n", b"", b"OK\nD KeyD\nU KeyD\n"):
+            with self.subTest(reply=reply):
+                session = gui.DesktopSession(live=False, manual=True, mode="auto", keyboard_test=True)
+                conn = mock.MagicMock()
+                conn.__enter__.return_value = conn
+                conn.recv.side_effect = [reply, b""]
+                with (
+                    mock.patch.object(gui, "live_keyboard", side_effect=AssertionError),
+                    mock.patch.object(gui, "connect", return_value=conn) as connect,
+                ):
+                    if reply.startswith(b"OK\n"):
+                        session.run("012345")
+                        self.assertEqual(session.last_input_status(), "D released")
+                        self.assertEqual(session.detected_mode, "keyboard")
+                    else:
+                        with self.assertRaises(gui.ProtocolError) as caught:
+                            session.run("012345")
+                        self.assertIn("Keyboard test failed", gui.session_status_after(session, caught.exception))
+                        self.assertFalse(session.paired.is_set())
+                        self.assertIsNone(session.last_input_status())
+                connect.assert_called_once()
+                conn.sendall.assert_called_once_with(b"OC1 012345\n")
+
+    def test_follow_phone_cancelled_before_ack_cannot_mark_paired_or_report_input(self):
+        session = gui.DesktopSession(live=False, manual=True, mode="auto")
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        def acknowledge_after_stop(_maximum):
+            session.stop()
+            return b"OK keyboard\nD KeyD\n"
+        conn.recv.side_effect = acknowledge_after_stop
+        with mock.patch.object(gui, "connect", return_value=conn):
+            with self.assertRaises(gui.Cancelled):
+                session.run("012345")
+        self.assertFalse(session.paired.is_set())
+        self.assertIsNone(session.detected_mode)
+        self.assertIsNone(session.last_input_status())
+
+    def test_follow_phone_uses_detected_mode_to_reject_the_wrong_pointer_frames(self):
+        session = gui.DesktopSession(live=False, manual=True, mode="auto")
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.recv.side_effect = [b"OK tablet\n", b"M 2 3\n", b""]
+        with mock.patch.object(gui, "connect", return_value=conn):
+            with self.assertRaises(gui.PointerModeMismatch):
+                session.run("012345")
+        self.assertEqual(session.detected_mode, "tablet")
+        self.assertIsNone(session.last_input_status())
+
+    def test_follow_phone_only_discards_a_partial_frame_on_local_stop(self):
+        for action in ("local", "remote", "invalid", "cleanup"):
+            with self.subTest(action=action):
+                session = gui.DesktopSession(live=False, manual=True, mode="auto")
+                conn = mock.MagicMock()
+                conn.__enter__.return_value = conn
+                chunks = iter((b"OK trackpad\n", b"M 1 2\nM 4"))
+
+                def recv(_maximum):
+                    chunk = next(chunks, None)
+                    if chunk is not None:
+                        return chunk
+                    self.assertEqual(session.last_input_status(), "Move: 1, 2")
+                    if action != "remote":
+                        session.stop()
+                    # A complete invalid frame racing Stop must still fail.
+                    return b" ?\n" if action == "invalid" else b""
+
+                conn.recv.side_effect = recv
+                if action == "cleanup":
+                    conn.__exit__.side_effect = OSError("USB cleanup failed")
+                with mock.patch.object(gui, "connect", return_value=conn):
+                    if action == "local":
+                        session.run("012345")
+                        conn.shutdown.assert_called_once_with(socket.SHUT_RDWR)
+                        self.assertEqual(gui.session_status_after(session, None), "Disconnected.")
+                    else:
+                        expected = {
+                            "remote": "Connection closed mid-line",
+                            "invalid": "Invalid pointer frame",
+                            "cleanup": "USB cleanup failed",
+                        }[action]
+                        error = OSError if action == "cleanup" else gui.ProtocolError
+                        with self.assertRaisesRegex(error, expected) as caught:
+                            session.run("012345")
+                        self.assertIn(expected, gui.session_status_after(session, caught.exception))
+                self.assertEqual(session.last_input_status(), "Move: 1, 2")
+
+    def test_midi_preview_does_not_open_source_and_uses_selected_base(self):
+        session = gui.DesktopSession(live=False, manual=True, mode="midi", midi_settings=(43, 5, 70))
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.recv.side_effect = [b"OK\nD Space\n", b""]
+        with (
+            mock.patch.object(gui, "mac_midi", side_effect=AssertionError("preview must not open CoreMIDI")),
+            mock.patch.object(gui, "connect", return_value=conn),
+        ):
+            session.run("012345")
+        conn.sendall.assert_called_once_with(b"OC1 012345\n")
+        self.assertEqual(session.last_input_status(), "MIDI preview: note 69 off")
+
+    def test_live_midi_uses_selected_settings_and_releases_on_disconnect(self):
+        session = gui.DesktopSession(live=True, manual=True, mode="midi", midi_settings=(101, 16, 1))
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.recv.side_effect = [b"OK\nD Space\n", b""]
+        source = mock.MagicMock()
+        emit = source.__enter__.return_value
+        with (
+            mock.patch.object(gui, "mac_midi", return_value=source) as midi,
+            mock.patch.object(gui, "connect", return_value=conn),
+        ):
+            session.run("012345")
+        midi.assert_called_once_with(101, 16, 1)
+        self.assertEqual(emit.call_args_list, [mock.call("Space", True), mock.call("Space", False)])
+        self.assertEqual(session.last_input_status(), "Live MIDI: note 127 off")
+
+    def test_midi_settings_are_validated_even_in_preview(self):
+        with self.assertRaisesRegex(ValueError, "base must be 0–101"):
+            gui.DesktopSession(live=False, manual=True, mode="midi", midi_settings=(102, 1, 100))
+
+    def test_live_midi_initialization_failure_is_not_a_pairing_or_permission_error(self):
+        session = gui.DesktopSession(live=True, manual=True, mode="midi")
+        error = gui.CoreMIDIError("CoreMIDI initialization (client creation) failed (OSStatus -10833).")
+        with (
+            mock.patch.object(gui, "mac_midi", side_effect=error),
+            mock.patch.object(gui, "connect", side_effect=AssertionError("should not connect after MIDI failure")),
+        ):
+            with self.assertRaises(gui.CoreMIDIError) as caught:
+                session.run("012345")
+        message = gui.session_status_after(session, caught.exception)
+        for text in ("CoreMIDI", "-10833", "Preview MIDI"):
+            self.assertIn(text, message)
 
     def test_live_stop_prevents_new_down_and_releases_held_chord(self):
         session = gui.DesktopSession(live=True, manual=True)
@@ -134,7 +345,7 @@ class DesktopSessionTests(TestCase):
         session = gui.DesktopSession(live=False, manual=True, mode="tablet")
         session.paired.set()
         message = gui.session_status_after(session, gui.PointerModeMismatch("Pointer modes do not match."))
-        for text in ("Mac", "iPhone", "Trackpad", "Tablet", "reconnect"):
+        for text in ("computer", "iPhone", "Trackpad", "Tablet", "reconnect"):
             self.assertIn(text, message)
 
     def test_successful_pair_closes_and_surfaces_disconnect(self):
@@ -146,7 +357,7 @@ class DesktopSessionTests(TestCase):
             session.run("012345")
         conn.sendall.assert_called_once_with(b"OC1 012345\n")
         self.assertTrue(session.paired.is_set())
-        self.assertEqual(session.last_edge(), ("KeyA", False))
+        self.assertEqual(session.last_input_status(), "A released")
         self.assertIn("iPhone disconnected", gui.session_status_after(session, None))
         self.assertIn("stopped responding", gui.session_status_after(session, TimeoutError()))
 

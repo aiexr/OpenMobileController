@@ -1,7 +1,7 @@
 """Pair an iPhone over USB and test or play with OpenController."""
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import os
@@ -13,11 +13,22 @@ import sys
 from threading import Event, Lock
 import time
 
+import open_controller_gamepad as gamepad
+from rhythm_profile import Profile, edit_profile
 from open_controller import (
-    DEFAULT_PORT, LOOPBACK, MIDI_PAD_OFFSETS, PAIR_TOKEN, InputAccessError, PointerModeMismatch, ProtocolError,
-    live_keyboard, mac_input_access_status, mac_midi, mac_pointer, request_mac_keyboard_access,
-    run_pointer_session, run_session,
+    DEFAULT_MIDI_SETTINGS, DEFAULT_PORT, LOOPBACK, MIDI_BASE_MAX, MIDI_PAD_OFFSETS, PAIR_TIMEOUT, PAIR_TOKEN,
+    CoreMIDIError, InputAccessError, PointerModeMismatch, ProtocolError,
+    live_keyboard, live_pointer_output, mac_input_access_status, mac_midi, request_mac_keyboard_access,
+    read_keyboard_frames, read_pointer_frames, run_pointer_session, run_session, validate_midi_settings,
 )
+
+
+PHONE_MODE_LABELS = {"keyboard": "Keyboard", "trackpad": "Trackpad", "tablet": "Tablet", "gamepad": "Gamepad"}
+AUTO_REPLIES = {f"OK {mode}".encode("ascii"): mode for mode in PHONE_MODE_LABELS}
+
+
+class DiscoveryUnavailable(ProtocolError):
+    """Follow iPhone closed or returned a legacy OK without a mode."""
 
 
 class Cancelled(Exception):
@@ -31,15 +42,29 @@ def usb_setup_hint(host: str) -> str:
 
 
 def session_status_after(session: DesktopSession, error: Exception | None) -> str:
-    if session.cancel.is_set() or isinstance(error, Cancelled):
+    if isinstance(error, Cancelled):
+        return "Disconnected."
+    if session.cancel.is_set():
+        if session.mode == "auto" and session.paired.is_set() and error is not None:
+            return f"Preview ended: {error}"
         return "Disconnected."
     if isinstance(error, InputAccessError):
         return "Live input needs Accessibility permission. Choose Allow Input Control, or use Test Input without permission."
+    if isinstance(error, CoreMIDIError):
+        return f"{error} Use Preview MIDI to test the phone connection without sending notes."
     if session.paired.is_set() and isinstance(error, PointerModeMismatch):
-        return "Pointer modes do not match. Select the same Trackpad or Tablet mode on your Mac and iPhone, then reconnect."
+        return "Pointer modes do not match. Select the same Trackpad or Tablet mode on your computer and iPhone, then reconnect."
     if not session.paired.is_set() and (
         isinstance(error, ProtocolError) or (session.usb_connected.is_set() and isinstance(error, OSError))
     ):
+        if isinstance(error, DiscoveryUnavailable):
+            return "Check the code and unlock your device. For older apps, select 4K on the phone and click Test Keyboard, or choose the mode manually."
+        if session.keyboard_test:
+            return "Keyboard test failed. Check the six-digit code, USB cable and 4K layout. Select Keyboard manually to retry."
+        if session.mode == "auto":
+            return "Could not read the phone’s mode. Check the code and unlock the iPhone. With an older iPhone app, choose the mode manually."
+        if session.mode == "gamepad":
+            return "No pairing response. Unlock your iPhone, select Gamepad, and check the six-digit code and USB cable."
         mode = {"keyboard": "a button layout", "midi": "a button layout", "trackpad": "Trackpad", "tablet": "Tablet"}[session.mode]
         return f"No pairing response. Unlock your iPhone, select {mode} (Trackpad and Tablet must match on both devices), and check the six-digit code and USB cable."
     if session.paired.is_set() and (error is None or isinstance(error, ConnectionError)):
@@ -132,10 +157,28 @@ def connect(port: int, proxy, cancel: Event) -> socket.socket:
 
 
 class DesktopSession:
-    def __init__(self, *, live: bool, manual: bool, mode: str = "keyboard"):
-        if mode not in ("keyboard", "trackpad", "tablet", "midi"):
+    def __init__(
+        self, *, live: bool, manual: bool, mode: str = "keyboard",
+        midi_settings: tuple[int, int, int] = DEFAULT_MIDI_SETTINGS,
+        keyboard_test: bool = False,
+        profile: Profile | None = None,
+    ):
+        if mode not in ("auto", "keyboard", "trackpad", "tablet", "midi", "gamepad"):
             raise ValueError("Unsupported output mode.")
+        if keyboard_test and (mode != "auto" or live):
+            raise ValueError("The compatibility test is preview only.")
+        if profile is not None and mode != "keyboard":
+            raise ValueError("4K profiles require Keyboard mode.")
+        self.bindings = profile.bindings() if profile else None
+        self.keyboard_test = keyboard_test
+        if mode == "auto" and live:
+            raise ValueError("Choose a specific mode before enabling live input.")
+        if mode == "gamepad" and live and platform.system() != "Linux":
+            raise ValueError("Live Gamepad output is available on Linux only. Use Test Input to preview.")
+        if mode == "midi":
+            validate_midi_settings(*midi_settings)
         self.mode = mode
+        self.midi_settings = midi_settings
         self.live = live
         self.manual = manual
         self.cancel = Event()
@@ -145,14 +188,82 @@ class DesktopSession:
         self._socket: socket.socket | None = None
         self._last: tuple[str, bool] | None = None
         self._pointer: str | None = None
+        self._gamepad: gamepad.Event | None = None
+        self.detected_mode: str | None = None
 
-    def last_edge(self) -> tuple[str, bool] | None:
-        with self._lock:
-            return self._last
+    @staticmethod
+    def _pointer_status(op: str, x: int, y: int) -> str:
+        if op in ("MouseL", "MouseR"):
+            side = "Left" if op == "MouseL" else "Right"
+            return f"{side} click {'pressed' if x else 'released'}"
+        word = {"M": "Move", "S": "Scroll", "A": "Position"}[op]
+        return f"{word}: {x}, {y}"
 
-    def last_pointer(self) -> str | None:
+    def _run_auto_preview(self, conn: socket.socket | OfflinePreviewPhone, token: str) -> None:
+        # One authenticated handshake and one continuous stream; no reconnect,
+        # mode probes or access to any live output backend.
+        reader = gamepad.Lines(conn, interrupted=self.cancel.is_set)
+        conn.settimeout(PAIR_TIMEOUT)
+        if self.keyboard_test:
+            # A separate user-initiated test for older builds. Never accept
+            # a bare OK on the discovery stream or reuse its buffered frames.
+            conn.sendall(f"OC1 {token}\n".encode("ascii"))
+            if reader.read(PAIR_TIMEOUT) != b"OK":
+                raise ProtocolError("Keyboard test was not accepted.")
+            mode = "keyboard"
+        else:
+            try:
+                conn.sendall(f"OCA {token}\n".encode("ascii"))
+                reply = reader.read(PAIR_TIMEOUT)
+            except ConnectionError as exc:
+                raise DiscoveryUnavailable("Phone closed before mode discovery.") from exc
+            if reply in (None, b"OK"):
+                raise DiscoveryUnavailable("No phone mode supplied.")
+            mode = AUTO_REPLIES.get(reply)
+            if mode is None:
+                raise ProtocolError("Phone mode discovery was not accepted.")
         with self._lock:
-            return self._pointer
+            if self.cancel.is_set():
+                raise Cancelled
+            self.detected_mode = mode
+            self.paired.set()
+
+        def preview_key(key: str, down: bool) -> None:
+            with self._lock:
+                if not self.cancel.is_set():
+                    self._last = key, down
+
+        def preview_pointer(op: str, x: int, y: int) -> None:
+            with self._lock:
+                if not self.cancel.is_set():
+                    self._pointer = self._pointer_status(op, x, y)
+
+        if mode == "keyboard":
+            read_keyboard_frames(reader.read, preview_key)
+        elif mode in ("trackpad", "tablet"):
+            read_pointer_frames(reader.read, mode, preview_pointer)
+        else:
+            with self._gamepad_output() as preview_gamepad:
+                gamepad.read_gamepad_frames(reader.read, preview_gamepad)
+
+    def last_input_status(self) -> str | None:
+        with self._lock:
+            edge, pointer, event = self._last, self._pointer, self._gamepad
+        if event is not None:
+            kind = "Live Gamepad" if self.live else "Gamepad preview"
+            if isinstance(event, gamepad.Stick):
+                side = "Left" if event.side == "L" else "Right"
+                return f"{kind}: {side} stick X {event.x}, Y {event.y}"
+            control = "trigger" if event.name in ("LT", "RT") else "button"
+            return f"{kind}: {event.name} {control} {'pressed' if event.pressed else 'released'}"
+        if edge is None:
+            return pointer
+        key, down = edge
+        if self.mode == "midi":
+            note = self.midi_settings[0] + MIDI_PAD_OFFSETS[key]
+            kind = "Live MIDI" if self.live else "MIDI preview"
+            return f"{kind}: note {note} {'on' if down else 'off'}"
+        return f"{key.removeprefix('Key')} {'pressed' if down else 'released'}"
 
     def stop(self) -> None:
         self.cancel.set()
@@ -163,17 +274,35 @@ class DesktopSession:
                 except OSError:
                     pass
 
+    @contextmanager
+    def _gamepad_output(self):
+        # The phone accepted the code even if opening uinput subsequently fails.
+        self.paired.set()
+        if self.cancel.is_set():
+            raise Cancelled
+        with gamepad.linux_gamepad() if self.live else nullcontext(None) as emit:
+            def receive(event: gamepad.Event) -> None:
+                # Shutdown wakes recv, but a complete frame may already be buffered.
+                with self._lock:
+                    if self.cancel.is_set():
+                        raise Cancelled
+                    if emit is not None:
+                        emit(event)
+                    self._gamepad = event
+
+            yield receive
+
     def run(self, token: str) -> None:
         if not PAIR_TOKEN.fullmatch(token):
             raise ValueError("Enter the six-digit code from your iPhone.")
         with ExitStack() as cleanup:
             pointer_mode = self.mode in ("trackpad", "tablet")
-            pointer = mac_pointer() if pointer_mode and self.live else None
+            pointer = cleanup.enter_context(live_pointer_output(self.mode)) if pointer_mode and self.live else None
             emit = None
             if self.live and self.mode == "keyboard":
                 emit = cleanup.enter_context(live_keyboard())
             elif self.live and self.mode == "midi":
-                emit = cleanup.enter_context(mac_midi(48, 1, 100))
+                emit = cleanup.enter_context(mac_midi(*self.midi_settings))
             port, proxy = cleanup.enter_context(usb_route(self.cancel, manual=self.manual))
             conn = cleanup.enter_context(connect(port, proxy, self.cancel))
             with self._lock:
@@ -183,10 +312,20 @@ class DesktopSession:
             try:
                 conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 self.usb_connected.set()
+                if self.mode == "auto":
+                    self._run_auto_preview(conn, token)
+                    return
+                if self.mode == "gamepad":
+                    gamepad.run_gamepad_session(conn, token, self._gamepad_output)
+                    return
 
                 posted: set[str] = set()
 
                 def receive(key: str, down: bool) -> None:
+                    if self.bindings is not None:
+                        if key not in self.bindings:
+                            return
+                        key = self.bindings[key]
                     if emit:
                         # Keep posting key-up even after Stop. Never post new downs after it.
                         if down:
@@ -214,12 +353,7 @@ class DesktopSession:
                                 pointer_buttons.add(op)
                             pointer(op, x, y)
                     with self._lock:
-                        if button:
-                            side = "Left" if op == "MouseL" else "Right"
-                            self._pointer = f"{side} click {'pressed' if x else 'released'}"
-                        else:
-                            word = {"M": "Move", "S": "Scroll", "A": "Position"}[op]
-                            self._pointer = f"{word}: {x}, {y}"
+                        self._pointer = self._pointer_status(op, x, y)
 
                 if pointer_mode:
                     run_pointer_session(conn, token, self.mode, receive_pointer, on_paired=self.paired.set)
@@ -228,6 +362,43 @@ class DesktopSession:
             finally:
                 with self._lock:
                     self._socket = None
+
+
+class OfflinePreviewPhone:
+    """In-memory wire response. Never owns a socket, helper or input device."""
+
+    def __init__(self, response: bytes):
+        self._response = response
+        self._pending = b""
+        self._started = False
+
+    def settimeout(self, _seconds: float) -> None:
+        pass
+
+    def sendall(self, request: bytes) -> None:
+        if self._started or request != b"OCA 000000\n":
+            raise ProtocolError("Invalid offline demo greeting.")
+        self._started = True
+        self._pending = self._response
+
+    def recv(self, maximum: int) -> bytes:
+        result, self._pending = self._pending[:maximum], self._pending[maximum:]
+        return result
+
+
+def offline_preview_samples() -> list[tuple[str, str]]:
+    """Exercise the real preview parser across a simulated mode change."""
+    samples = []
+    for response in (b"OK keyboard\nD KeyD\nU KeyD\nR\n", b"OK trackpad\nM 5 -3\n"):
+        preview = DesktopSession(live=False, manual=True, mode="auto")
+        # Call only the stream parser; run() is the real USB entry point.
+        preview._run_auto_preview(OfflinePreviewPhone(response), "000000")
+        mode = preview.detected_mode
+        event = preview.last_input_status()
+        if mode is None or event is None:
+            raise ProtocolError("The offline demo did not receive input.")
+        samples.append((PHONE_MODE_LABELS[mode], event))
+    return samples
 
 
 def main() -> int:
@@ -256,17 +427,26 @@ def main() -> int:
     access_status = tk.StringVar()
     manual = tk.BooleanVar(value=False)
     host = platform.system()
-    modes = {"Keyboard": "keyboard"}
+    modes = {"Follow iPhone": "auto", "Keyboard": "keyboard"}
+    if host in ("Darwin", "Windows", "Linux"):
+        modes["Trackpad"] = "trackpad"
+    if host in ("Darwin", "Windows"):
+        modes["Tablet"] = "tablet"
     if host == "Darwin":
-        modes |= {"Trackpad": "trackpad", "Tablet": "tablet", "MIDI": "midi"}
-    mode = tk.StringVar(value="Keyboard")
+        modes["MIDI"] = "midi"
+    modes["Gamepad"] = "gamepad"
+    mode = tk.StringVar(value="Follow iPhone")
+    midi_values = tuple(tk.StringVar(value=str(value)) for value in DEFAULT_MIDI_SETTINGS) if host == "Darwin" else ()
     session: DesktopSession | None = None
     future = None
     closing = False
+    demo: object | None = None
+    pending_output: str | None = None
+    retry_offer: object | None = None
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="opencontroller-usb")
 
     def refresh_access() -> None:
-        if host != "Darwin":
+        if host != "Darwin" or mode.get() == "Gamepad":
             return
         try:
             allowed = mac_input_access_status()
@@ -279,7 +459,9 @@ def main() -> int:
             )
 
     def idle() -> None:
-        for widget in (test_button, play_button, entry, advanced):
+        setup_button.grid_remove()
+        setup_button.state(["disabled"])
+        for widget in (test_button, play_button, entry, advanced, demo_button, profile_button, reset_button):
             widget.state(["!disabled"])
         if permission_button:
             permission_button.state(["!disabled"])
@@ -288,33 +470,141 @@ def main() -> int:
         update_mode()
         refresh_access()
 
-    def start(live: bool) -> None:
+    def hide_retry() -> None:
+        nonlocal retry_offer
+        retry_offer = None
+        retry_button.state(["disabled"])
+        retry_button.grid_remove()
+
+    def offer_keyboard_test() -> None:
+        nonlocal retry_offer
+        marker = retry_offer = object()
+        retry_button.grid()
+
+        def ready() -> None:
+            if retry_offer is marker and not closing:
+                retry_button.state(["!disabled"])
+
+        # ControllerTransport declines new connections for one second after
+        # a rejected greeting. Do not reconnect; only unlock the button.
+        root.after(1100, ready)
+
+    def start(live: bool, *, keyboard_test: bool = False) -> None:
         nonlocal session, future
-        if future is not None:
+        if closing or demo is not None or future is not None:
+            return
+        if keyboard_test and (retry_button.instate(["disabled"]) or mode.get() != "Follow iPhone"):
             return
         token = code.get().strip()
         if not PAIR_TOKEN.fullmatch(token):
             status.set("Enter the six-digit code from your iPhone.")
             entry.focus_set()
             return
-        session = DesktopSession(live=live, manual=manual.get(), mode=modes[mode.get()])
+        output_mode = modes[mode.get()]
+        midi_settings = DEFAULT_MIDI_SETTINGS
+        if output_mode == "midi":
+            try:
+                base, channel, velocity = (int(value.get()) for value in midi_values)
+            except ValueError:
+                status.set("Enter whole numbers for MIDI base, channel and velocity.")
+                return
+            midi_settings = base, channel, velocity
+        try:
+            session = DesktopSession(
+                live=live, manual=manual.get(), mode=output_mode,
+                midi_settings=midi_settings, keyboard_test=keyboard_test,
+                profile=profile if output_mode == "keyboard" else None,
+            )
+        except ValueError as exc:
+            status.set(str(exc))
+            return
+        hide_retry()
         mode_picker.state(["disabled"])
-        for widget in (test_button, play_button, entry, advanced):
+        for widget in (test_button, play_button, entry, advanced, demo_button, profile_button, reset_button, *midi_entries):
             widget.state(["disabled"])
         if permission_button:
             permission_button.state(["disabled"])
         stop_button.state(["!disabled"])
         last.set("No input yet")
-        status.set("Connecting to iPhone…")
+        status.set("Starting CoreMIDI and connecting to iPhone…" if live and output_mode == "midi" else "Connecting to iPhone…")
         future = executor.submit(session.run, token)
 
+    def start_demo() -> None:
+        nonlocal demo
+        if demo is not None or future is not None or closing:
+            return
+        try:
+            (first_mode, first_input), (second_mode, second_input) = offline_preview_samples()
+        except (ValueError, ProtocolError):
+            status.set("Offline demo couldn't load. No USB connection was attempted.")
+            return
+        hide_retry()
+        marker = demo = object()
+        for widget in (test_button, play_button, entry, advanced, demo_button, profile_button, reset_button, mode_picker, *midi_entries):
+            widget.state(["disabled"])
+        if permission_button:
+            permission_button.state(["disabled"])
+        stop_button.state(["!disabled"])
+        steps = [
+            (f"Offline demo: {first_mode} detected.", first_input),
+            ("Offline demo: layout changed; Test Input reconnects.", "No input yet"),
+            (f"Offline demo: {second_mode} detected after reconnect.", second_input),
+            ("Offline demo finished. No phone connected and no input sent.", second_input),
+        ]
+
+        def step(index: int) -> None:
+            nonlocal demo
+            if demo is not marker or closing:
+                return
+            message, sample = steps[index]
+            status.set(message)
+            last.set(sample)
+            if index + 1 < len(steps):
+                root.after(1400, lambda: step(index + 1))
+            else:
+                demo = None
+                idle()
+
+        step(0)
+
+    def detected_output() -> str | None:
+        if not session or session.mode != "auto" or not session.paired.is_set():
+            return None
+        label = PHONE_MODE_LABELS[session.detected_mode]
+        if label not in modes or (label == "Gamepad" and host != "Linux"):
+            return None
+        return label
+
+    def prepare_output() -> None:
+        # Stop preview first. Never reconnect, request access or enable output
+        # here; the user must make a separate choice after the USB worker ends.
+        nonlocal pending_output
+        if (closing or not session or not future or future.done()
+                or session.cancel.is_set() or not session.last_input_status()):
+            return
+        selected = detected_output()
+        if selected:
+            stop()
+            pending_output = selected
+
     def stop() -> None:
+        nonlocal demo, pending_output
+        pending_output = None
+        setup_button.state(["disabled"])
+        if demo is not None:
+            demo = None
+            status.set("Offline demo stopped. No input sent.")
+            last.set("No input yet")
+            idle()
+            return
         if session:
             session.stop()
             status.set("Stopping and releasing held inputs…")
             stop_button.state(["disabled"])
 
     def request_access() -> None:
+        if demo is not None:
+            return
         try:
             message = request_input_control()
         except OSError as exc:
@@ -323,32 +613,66 @@ def main() -> int:
         status.set(message)
 
     def refresh() -> None:
-        nonlocal session, future
+        nonlocal session, future, pending_output
         if session is not None and future is not None:
-            edge = session.last_edge()
-            pointer_status = session.last_pointer()
-            if pointer_status:
-                last.set(pointer_status)
-            elif edge:
-                key, down = edge
-                name = f"MIDI note {48 + MIDI_PAD_OFFSETS[key]}" if session.mode == "midi" else key.removeprefix("Key")
-                last.set(f"{name} {'pressed' if down else 'released'}")
+            input_status = session.last_input_status()
+            if input_status:
+                last.set(input_status)
             if future.done():
                 error = future.exception()
                 reason = session_status_after(session, error)
-                if session.paired.is_set():
+                # In preview mode, switching layouts on the phone ends this
+                # stream. Keep the masked code in this open window so the user
+                # can start another explicit test without typing it again.
+                can_retest = session.mode == "auto" and session.paired.is_set()
+                if session.paired.is_set() and not can_retest:
                     code.set("")
+                if pending_output and not closing and can_retest and (error is None or isinstance(error, Cancelled)):
+                    mode.set(pending_output)
+                    status.set(f"{pending_output} selected. Choose Enable {pending_output} to send input.")
+                    last.set("No input yet")
+                else:
+                    status.set(reason + (" Choose Test Input to reconnect." if can_retest else ""))
+                pending_output = None
+                offer_retry = isinstance(error, DiscoveryUnavailable) and not session.cancel.is_set()
                 session, future = None, None
-                status.set(reason)
                 idle()
+                if offer_retry and not closing:
+                    offer_keyboard_test()
             elif session.paired.is_set() and not session.cancel.is_set():
                 ready = {
                     "keyboard": "Keyboard on. Switch to your game.",
                     "trackpad": "Trackpad on. Move a finger on your phone.",
                     "tablet": "Tablet on. Touch to point and draw.",
-                    "midi": "MIDI on. Enable OpenController MIDI in your DAW.",
+                    "midi": "Live MIDI on. Enable OpenController MIDI in your DAW.",
+                    "gamepad": "Gamepad connected. Live Linux output selected.",
                 }
-                status.set(ready[session.mode] if session.live else "Connected for testing. No input will be sent.")
+                if session.live:
+                    status.set(ready[session.mode])
+                elif session.mode == "auto":
+                    label = PHONE_MODE_LABELS[session.detected_mode]
+                    if not detected_output():
+                        requirement = {
+                            "Tablet": "Live Tablet needs macOS or Windows.",
+                            "Gamepad": "Live Gamepad needs Linux.",
+                        }.get(label, "Live output isn't available on this computer.")
+                        status.set(f"{label} detected. Preview only. {requirement}")
+                    elif session.keyboard_test and not input_status:
+                        status.set("Keyboard test connected. Hold D on the 4K layout, then release. Live input stays off.")
+                    elif not input_status:
+                        status.set(f"{label} detected. Try a control on your device. No input is sent to other apps.")
+                    else:
+                        status.set(f"{label} detected. End the test to select this output. Live input stays off.")
+                        if setup_button.instate(["disabled"]):
+                            setup_button.configure(text=f"Set up {label}")
+                            setup_button.state(["!disabled"])
+                            setup_button.grid()
+                elif session.mode == "midi":
+                    status.set("MIDI preview connected. No notes are sent.")
+                elif session.mode == "gamepad":
+                    status.set("Gamepad preview connected. No input will be sent.")
+                else:
+                    status.set("Connected for testing. No input will be sent.")
             elif session.usb_connected.is_set() and not session.cancel.is_set():
                 status.set("USB helper connected. Waiting for the iPhone…")
         if closing and future is None:
@@ -370,6 +694,33 @@ def main() -> int:
     mode_picker.grid(sticky="w", pady=(3, 10))
     mode_help = tk.StringVar()
     ttk.Label(frame, textvariable=mode_help, wraplength=400).grid(sticky="w", pady=(0, 8))
+    profile: Profile | None = None
+
+    def set_profile(selected):
+        nonlocal profile
+        profile = selected
+        last.set("No input yet")
+        status.set("Keyboard off. Test Input to preview.")
+        update_mode()
+
+    profile_row = ttk.Frame(frame)
+    profile_row.grid(sticky="w", pady=(0, 8))
+    profile_button = ttk.Button(profile_row, text="4K bindings…",
+                                command=lambda: edit_profile(root, profile, set_profile))
+    profile_button.pack(side="left")
+    reset_button = ttk.Button(profile_row, text="Use phone keys", command=lambda: set_profile(None))
+    reset_button.pack(side="left")
+    midi_options = None
+    midi_entries = []
+    if host == "Darwin":
+        midi_options = ttk.Frame(frame)
+        midi_options.grid(sticky="w", pady=(0, 10))
+        labels = (f"Base note (0–{MIDI_BASE_MAX})", "Channel (1–16)", "Velocity (1–127)")
+        for column, (label, value) in enumerate(zip(labels, midi_values)):
+            ttk.Label(midi_options, text=label).grid(row=0, column=column, sticky="w", padx=(0, 12))
+            midi_entry = ttk.Entry(midi_options, textvariable=value, width=8)
+            midi_entry.grid(row=1, column=column, sticky="w", pady=(3, 0))
+            midi_entries.append(midi_entry)
     ttk.Label(frame, text="Pairing code").grid(sticky="w")
     entry = ttk.Entry(frame, textvariable=code, width=14, show="•")
     entry.grid(sticky="w", pady=(3, 10))
@@ -383,11 +734,20 @@ def main() -> int:
     play_button.pack(side="left", padx=8)
     stop_button = ttk.Button(buttons, text="Stop", command=stop)
     stop_button.pack(side="left")
+    preview_actions = ttk.Frame(frame)
+    preview_actions.grid(sticky="w", pady=(8, 0))
+    demo_button = ttk.Button(preview_actions, text="Try without a phone", command=start_demo)
+    demo_button.grid(row=0, column=0)
+    retry_button = ttk.Button(preview_actions, text="Test Keyboard", command=lambda: start(False, keyboard_test=True))
+    retry_button.grid(row=0, column=1, padx=(8, 0))
+    setup_button = ttk.Button(preview_actions, command=prepare_output)
+    setup_button.grid(row=0, column=1, padx=(8, 0))
 
     ttk.Label(frame, textvariable=status, wraplength=400).grid(sticky="w", pady=(10, 2))
     ttk.Label(frame, textvariable=last).grid(sticky="w")
     if host == "Darwin":
-        ttk.Label(frame, textvariable=access_status, wraplength=400).grid(sticky="w", pady=(4, 0))
+        access_label = ttk.Label(frame, textvariable=access_status, wraplength=400)
+        access_label.grid(sticky="w", pady=(4, 0))
     ttk.Separator(frame).grid(sticky="ew", pady=10)
     advanced = ttk.Checkbutton(frame, text="Use existing USB helper", variable=manual)
     advanced.grid(sticky="w")
@@ -397,16 +757,53 @@ def main() -> int:
         permission_button.grid(sticky="w", pady=(6, 0))
 
     def update_mode(_event=None) -> None:
+        hide_retry()
+        if _event is not None:
+            status.set("Not connected" if manual.get() or find_proxy() else usb_setup_hint(host))
+            last.set("No input yet")
         chosen = mode.get()
-        play_button.configure(text=f"Enable {chosen}")
+        if chosen == "Keyboard":
+            profile_row.grid()
+            reset_button.state(["!disabled" if profile else "disabled"])
+        else:
+            profile_row.grid_remove()
+        is_midi = chosen == "MIDI"
+        is_gamepad = chosen == "Gamepad"
+        is_auto = chosen == "Follow iPhone"
+        preview_only = is_auto or (is_gamepad and host != "Linux")
+        test_button.configure(text="Preview MIDI" if is_midi else "Test Input")
+        play_button.configure(text="Preview only" if preview_only else f"Enable {chosen}")
+        play_button.state(["disabled" if preview_only else "!disabled"])
         mode_help.set({
-            "Keyboard": "On the phone, choose a pad or arcade layout.",
-            "Trackpad": "Choose Trackpad on the phone. One finger moves, two scroll.",
+            "Follow iPhone": "Test the mode open on your phone. Try a control to see setup options.",
+            "Keyboard": (f"4K · {profile.name}: {' / '.join(profile.keys)}\n"
+                         "Select 4K on the phone. Only D, F, J and K are remapped; other keys are ignored."
+                         if profile else "On the phone, choose a pad or arcade layout."),
+            "Gamepad": (
+                "Experimental. Select Gamepad on the phone. Preview only on this computer; use Test Input."
+                if preview_only else
+                "Experimental. Select Gamepad on the phone. Test Input previews only. Enable Gamepad needs evdev and /dev/uinput access."
+            ),
+            "Trackpad": (
+                "Choose Trackpad on the phone. One finger moves, two scroll."
+                + (" Enable Trackpad needs evdev and /dev/uinput access." if host == "Linux" else "")
+            ),
             "Tablet": "Choose Tablet on the phone. The touch surface maps to your main display.",
-            "MIDI": "Choose a pad layout on the phone, then select OpenController MIDI in your DAW.",
+            "MIDI": "Choose a pad layout on the phone. Preview MIDI shows notes without sending them. Enable MIDI opens the OpenController MIDI source for your DAW.",
         }[chosen])
+        if midi_options is not None:
+            if is_midi:
+                midi_options.grid()
+                for widget in midi_entries:
+                    widget.state(["!disabled"])
+            else:
+                midi_options.grid_remove()
         if permission_button:
-            permission_button.state(["disabled" if chosen == "MIDI" else "!disabled"])
+            permission_button.state(["disabled" if is_auto or is_midi or is_gamepad else "!disabled"])
+            if is_gamepad:
+                access_label.grid_remove()
+            else:
+                access_label.grid()
 
     mode_picker.bind("<<ComboboxSelected>>", update_mode)
     idle()

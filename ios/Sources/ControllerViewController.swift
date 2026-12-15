@@ -4,10 +4,11 @@ final class ControllerViewController: UIViewController {
     private let transport = ControllerTransport()
     private let surface = PadSurface()
     private let pointer = PointerSurface(frame: .zero)
-    private let status = UILabel()
+    private let gamepad = GamepadSurface(frame: .zero)
+    private let connectionButton = UIButton(type: .system)
     private let codeButton = UIButton(type: .system)
     private let picker = UIButton(type: .system)
-    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet"]
+    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet", "Gamepad"]
     private var selectedLayout = 0
     private let slideButton = UIButton(type: .system)
     private let showHeader = UIButton(type: .system)
@@ -34,6 +35,7 @@ final class ControllerViewController: UIViewController {
     private var hapticPending = false
     private var didEnableHaptics = false
     private var isForeground = false
+    private var isConnectionPaused = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -41,11 +43,19 @@ final class ControllerViewController: UIViewController {
         view.tintColor = .systemMint
         overrideUserInterfaceStyle = .dark
 
-        status.text = "USB listener paused"
-        status.font = .preferredFont(forTextStyle: .subheadline)
-        status.textColor = .secondaryLabel
-        status.numberOfLines = 2
-        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        var connectionStyle = UIButton.Configuration.plain()
+        connectionStyle.image = UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))
+        connectionStyle.imagePlacement = .trailing
+        connectionStyle.imagePadding = 4
+        connectionStyle.titleLineBreakMode = .byTruncatingTail
+        connectionStyle.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
+        connectionButton.configuration = connectionStyle
+        connectionButton.contentHorizontalAlignment = .leading
+        connectionButton.showsMenuAsPrimaryAction = true
+        connectionButton.accessibilityLabel = "USB connection"
+        connectionButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        connectionButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        updateConnectionMenu()
 
         var pairStyle = UIButton.Configuration.plain()
         pairStyle.image = UIImage(systemName: "doc.on.doc")
@@ -81,7 +91,7 @@ final class ControllerViewController: UIViewController {
         playControls.alignment = .center
         let hideHeader = UIButton(type: .system)
         setupHeaderHandle(hideHeader, symbol: "chevron.left", title: "Hide top bar", action: #selector(collapseHeader))
-        let header = UIStackView(arrangedSubviews: [status, codeButton, divider, playControls, hideHeader])
+        let header = UIStackView(arrangedSubviews: [connectionButton, codeButton, divider, playControls, hideHeader])
         header.axis = .horizontal
         header.spacing = 8
         header.alignment = .center
@@ -106,6 +116,8 @@ final class ControllerViewController: UIViewController {
         view.addSubview(surface)
         pointer.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(pointer)
+        gamepad.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(gamepad)
         view.addSubview(showHeader)
 
         let safe = view.safeAreaLayoutGuide
@@ -132,7 +144,11 @@ final class ControllerViewController: UIViewController {
             pointer.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
             pointer.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
             pointer.topAnchor.constraint(equalTo: surface.topAnchor),
-            pointer.bottomAnchor.constraint(equalTo: surface.bottomAnchor)
+            pointer.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
+            gamepad.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            gamepad.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            gamepad.topAnchor.constraint(equalTo: surface.topAnchor),
+            gamepad.bottomAnchor.constraint(equalTo: surface.bottomAnchor)
         ])
 
         surface.onTap = { [weak self] in self?.requestTapFeedback() }
@@ -152,12 +168,18 @@ final class ControllerViewController: UIViewController {
             self?.invalidateTapFeedback()
         }
         pointer.onFrame = { [weak self] frame in self?.transport.pointerFrame(frame) }
+        pointer.onHover = { [weak self] frame in
+            guard let self else { return }
+            let active = self.isForeground && self.presentedViewController == nil
+            self.transport.pencilHover(active ? frame : nil)
+        }
+        gamepad.onFrame = { [weak self] frame in self?.transport.gamepadFrame(frame) }
+        gamepad.onTap = { [weak self] in self?.requestTapFeedback() }
         transport.onStatus = { [weak self] message, connected in
             guard let self else { return }
             self.pointer.connected = connected
-            self.status.text = message
-            self.status.textColor = message == "USB listener unavailable. Reopen the app." ? .systemRed :
-                connected ? self.view.tintColor : .secondaryLabel
+            self.gamepad.connected = connected && self.transport.mode == .gamepad
+            self.updateConnectionMenu(message, connected: connected)
             if connected != self.wasConnected {
                 self.wasConnected = connected
                 // Do not carry pads pressed before pairing across the handshake.
@@ -188,6 +210,75 @@ final class ControllerViewController: UIViewController {
         UIAccessibility.post(notification: .announcement, argument: "Pairing code copied")
     }
 
+    private func updateConnectionMenu(_ message: String = "USB listener paused", connected: Bool = false) {
+        let paused = message == "USB listener paused"
+        let failed = message == "USB listener unavailable. Reopen the app."
+        let detail = failed ? "USB listener unavailable" : message
+        let canStart = paused || failed
+        let title: String
+        switch message {
+        case _ where connected: title = "Connected"
+        case _ where paused: title = "Paused"
+        case _ where failed: title = "USB Error"
+        case "Starting USB listener…": title = "Starting…"
+        case "Checking pairing code…": title = "Pairing…"
+        case "Check pairing code and desktop mode": title = "Check Code"
+        default: title = "Waiting"
+        }
+        connectionButton.configuration?.title = title
+        connectionButton.configuration?.baseForegroundColor = failed ? .systemRed :
+            connected ? view.tintColor : .secondaryLabel
+        connectionButton.accessibilityValue = detail
+
+        var actions: [UIMenuElement] = []
+        if canStart {
+            actions.append(UIAction(title: failed ? "Retry" : "Connect", image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in
+                guard let self, self.isForeground else { return }
+                self.isConnectionPaused = false
+                self.transport.start()
+            })
+        }
+        actions.append(UIAction(title: canStart || connected ? "USB Setup…" : "Connect Desktop…",
+                                image: UIImage(systemName: "questionmark.circle")) { [weak self] _ in
+            self?.showUSBSetup()
+        })
+        actions.append(UIAction(title: "Copy Pairing Code", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+            self?.copyPairingCode()
+        })
+        if !canStart {
+            actions.append(UIAction(title: "Disconnect", attributes: .destructive) { [weak self] _ in
+                guard let self else { return }
+                self.isConnectionPaused = true
+                self.stopInput()
+            })
+        }
+        connectionButton.menu = UIMenu(title: detail, children: actions)
+    }
+
+    private func showUSBSetup() {
+        let desktop: String
+        switch transport.mode {
+        case .keyboard:
+            desktop = "In the desktop app, choose Keyboard, enter the code, then choose Test Input or Enable. The app uses iproxy for USB forwarding."
+        case .trackpad, .tablet:
+            let mode = transport.mode == .trackpad ? "Trackpad" : "Tablet"
+            desktop = "In the Mac desktop app, choose \(mode), enter the code, then choose Test Input or Enable. The app uses iproxy for USB forwarding."
+        case .gamepad:
+            desktop = """
+            In OpenController on your computer, choose Gamepad, enter the code below, then click Test Input. If the USB helper is missing, install iproxy on your computer.
+
+            Mac and Windows support preview only. On Linux, click Stop, re-enter the code, then click Enable Gamepad. This requires write access to /dev/uinput.
+            """
+        }
+        let message = "Unlock your device, plug it in by USB, and tap Trust if asked.\n\n\(desktop)\n\nPairing code: \(transport.code)"
+        let alert = UIAlertController(title: "Connect Desktop", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Copy Pairing Code", style: .default) { [weak self] _ in
+            self?.copyPairingCode()
+        })
+        alert.addAction(UIAlertAction(title: "Done", style: .cancel))
+        present(alert, animated: true)
+    }
+
     @objc private func collapseHeader() { setHeaderCollapsed(true) }
     @objc private func expandHeader() { setHeaderCollapsed(false) }
 
@@ -196,6 +287,7 @@ final class ControllerViewController: UIViewController {
         isHeaderCollapsed = collapsed
         surface.clear(emit: false)
         pointer.clear(emit: false)
+        gamepad.clear(emit: true)
         transport.releaseAll()
         invalidateTapFeedback()
         view.layoutIfNeeded()
@@ -247,16 +339,21 @@ final class ControllerViewController: UIViewController {
     func resumeInput() {
         loadViewIfNeeded()
         isForeground = true
-        transport.start()
+        if !isConnectionPaused { transport.start() }
     }
 
     func suspendInput() {
         guard isViewLoaded else { return }
         isForeground = false
+        stopInput()
+    }
+
+    private func stopInput() {
         invalidateTapFeedback()
         transport.stop()
         surface.clear(emit: false)
         pointer.clear(emit: false)
+        gamepad.clear(emit: false)
     }
 
     private func updateLayoutMenu() {
@@ -269,6 +366,15 @@ final class ControllerViewController: UIViewController {
             }
         }
         actions.append(makeHapticMenu())
+        if selectedLayout == 6, PointerSurface.canOfferPencilHover {
+            let enabled = pointer.followsPencilHover
+            let toggle = UIAction(title: "Follow Pencil hover", state: enabled ? .on : .off) { [weak self] _ in
+                self?.pointer.followsPencilHover = !enabled
+                self?.updateLayoutMenu()
+            }
+            toggle.subtitle = "Move without pressing on iPads that support Apple Pencil hover."
+            actions.append(toggle)
+        }
         if selectedLayout == 5 {
             let enabled = pointer.gyroEnabled
             let toggle = UIAction(title: "Enabled", state: enabled ? .on : .off) { [weak self] _ in
@@ -389,13 +495,23 @@ final class ControllerViewController: UIViewController {
         if selectedLayout != index { invalidateTapFeedback() }
         selectedLayout = index
         updateLayoutMenu()
-        let mode: PointerMode = index == 5 ? .trackpad : index == 6 ? .tablet : .keyboard
-        if mode != pointer.mode {
+        let mode: PointerMode
+        switch index {
+        case 5: mode = .trackpad
+        case 6: mode = .tablet
+        case 7: mode = .gamepad
+        default: mode = .keyboard
+        }
+        let isPointer = mode == .trackpad || mode == .tablet
+        if mode != transport.mode {
             surface.clear(emit: false)
-            pointer.mode = mode
+            gamepad.clear(emit: false)
+            let pointerMode: PointerMode = isPointer ? mode : .keyboard
+            if pointer.mode != pointerMode { pointer.mode = pointerMode }
             transport.selectMode(mode)
         }
-        pointer.isHidden = mode == .keyboard
+        pointer.isHidden = !isPointer
+        gamepad.isHidden = mode != .gamepad
         surface.isHidden = mode != .keyboard
         slideButton.isHidden = mode != .keyboard
         guard mode == .keyboard else { return }

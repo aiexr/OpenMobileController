@@ -2,10 +2,77 @@ import Foundation
 import CoreGraphics
 
 enum PointerMode: Equatable {
-    case keyboard, trackpad, tablet
+    case keyboard, trackpad, tablet, gamepad
 
-    var protocolName: String { self == .keyboard ? "OC1" : "OC2" }
+    var protocolName: String {
+        switch self {
+        case .keyboard: return "OC1"
+        case .trackpad, .tablet: return "OC2"
+        case .gamepad: return "OCG"
+        }
+    }
+
     func greeting(code: String) -> String { "\(protocolName) \(code)\n" }
+
+    private var previewName: String {
+        switch self {
+        case .keyboard: return "keyboard"
+        case .trackpad: return "trackpad"
+        case .tablet: return "tablet"
+        case .gamepad: return "gamepad"
+        }
+    }
+
+    enum Pairing: Equatable { case waiting, rejected, accepted(String) }
+
+    // Auto discovery is authenticated by the same code as explicit pairing.
+    // Never return the selected mode, or start the input stream, on a prefix.
+    func pairing(_ received: Data, code: String) -> Pairing {
+        let exact = Data(greeting(code: code).utf8)
+        let auto = Data("OCA \(code)\n".utf8)
+        if received == exact { return .accepted("OK\n") }
+        if received == auto { return .accepted("OK \(previewName)\n") }
+        return exact.starts(with: received) || auto.starts(with: received) ? .waiting : .rejected
+    }
+}
+
+enum GamepadButton: String, CaseIterable {
+    case a = "A", b = "B", x = "X", y = "Y"
+    case lb = "LB", rb = "RB", lt = "LT", rt = "RT"
+    case back = "BACK", start = "START"
+    case up = "UP", down = "DOWN", left = "LEFT", right = "RIGHT"
+}
+
+enum GamepadStick: String, CaseIterable {
+    case left = "L", right = "R"
+}
+
+enum GamepadFrame: Equatable {
+    case button(GamepadButton, Bool)
+    case stick(GamepadStick, SIMD2<Int>)
+
+    static let axisLimit = 32767
+
+    var wire: String {
+        switch self {
+        case let .button(button, pressed):
+            return "B \(button.rawValue) \(pressed ? 1 : 0)\n"
+        case let .stick(stick, axes):
+            func clamp(_ value: Int) -> Int {
+                min(Self.axisLimit, max(-Self.axisLimit, value))
+            }
+            return "J \(stick.rawValue) \(clamp(axes.x)) \(clamp(axes.y))\n"
+        }
+    }
+
+    static func axes(from anchor: CGPoint, to point: CGPoint, radius: CGFloat) -> SIMD2<Int> {
+        let x = point.x - anchor.x
+        let y = point.y - anchor.y
+        guard x.isFinite, y.isFinite, radius.isFinite, radius > 0 else { return .zero }
+        let distance = max(radius, hypot(x, y))
+        let scale = CGFloat(axisLimit)
+        return SIMD2(Int((x / distance * scale).rounded()), Int((y / distance * scale).rounded()))
+    }
 }
 
 enum PointerFrame: Equatable {
@@ -33,6 +100,36 @@ enum PointerFrame: Equatable {
         }
         return .absolute(normalize(point.x, origin: bounds.minX, size: bounds.width),
                          normalize(point.y, origin: bounds.minY, size: bounds.height))
+    }
+}
+
+/// Only the latest unsent hover matters. Touches use the regular, ordered input path.
+struct PencilHover {
+    private var pending: PointerFrame?
+    private var lastSent: PointerFrame?
+
+    static func enabled(mode: PointerMode, connected: Bool, optedIn: Bool, available: Bool) -> Bool {
+        mode == .tablet && connected && optedIn && available
+    }
+
+    static func position(_ point: CGPoint, in activeArea: CGRect, touching: Bool) -> PointerFrame? {
+        guard !touching, activeArea.contains(point) else { return nil }
+        return PointerFrame.tabletPosition(point, in: activeArea)
+    }
+
+    mutating func update(_ frame: PointerFrame?) {
+        guard case .absolute = frame else {
+            self = Self()
+            return
+        }
+        pending = frame == lastSent ? nil : frame
+    }
+
+    mutating func takeIfReady(pendingSends: Int) -> PointerFrame? {
+        guard pendingSends == 0, let frame = pending else { return nil }
+        pending = nil
+        lastSent = frame
+        return frame
     }
 }
 
