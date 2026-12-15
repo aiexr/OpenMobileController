@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+tools="$sdk/build-tools/${ANDROID_BUILD_TOOLS:-35.0.0}"
+platform="$sdk/platforms/android-36/android.jar"
+out="${1:-.build}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+for required in "$tools/aapt2" "$tools/d8" "$tools/zipalign" "$tools/apksigner" "$platform"; do
+  if [[ ! -f "$required" ]]; then
+    printf 'Missing Android SDK component: %s\n' "$required" >&2
+    exit 1
+  fi
+done
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/classes" "$tmp/dex"
+javac --release 8 -classpath "$platform" -d "$tmp/classes" src/org/opencontroller/android/*.java
+(cd "$tmp/classes" && jar cf "$tmp/classes.jar" .)
+"$tools/d8" --min-api 30 --lib "$platform" --output "$tmp/dex" "$tmp/classes.jar"
+"$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml -o "$tmp/unsigned.apk"
+(cd "$tmp/dex" && zip -q -D "$tmp/unsigned.apk" classes.dex)
+"$tools/zipalign" -f 4 "$tmp/unsigned.apk" "$tmp/aligned.apk"
+if [[ ! -f "$out/debug.keystore" ]]; then
+  keytool -genkeypair -keystore "$out/debug.keystore" -storepass android -keypass android \
+    -alias androiddebugkey -dname "CN=OpenController Android Preview" -keyalg RSA -keysize 2048 -validity 3650
+fi
+"$tools/apksigner" sign --ks "$out/debug.keystore" --ks-key-alias androiddebugkey \
+  --ks-pass pass:android --key-pass pass:android --out "$out/OpenController-preview.apk" "$tmp/aligned.apk"
+"$tools/apksigner" verify "$out/OpenController-preview.apk"
+printf 'Debug APK: %s/OpenController-preview.apk\n' "$out"

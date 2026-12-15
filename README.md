@@ -31,7 +31,7 @@ On builds with **Try without a phone**, use it to preview a Keyboard-to-Trackpad
 
 The Apple silicon Mac, Windows x64 and Linux x64 builds support **Keyboard** with [4K, 7K, Taiko, IIDX and SDVX layouts](ios/README.md). The Mac app also previews Trackpad, Tablet and MIDI. For Trackpad and Tablet, choose the same mode on both devices.
 
-The [desktop source](desktop/README.md#desktop-app) also supports optional pointer output and experimental Gamepad previews.
+The [desktop source](desktop/README.md#desktop-app) also supports optional pointer output and experimental Gamepad previews. The [Android sender](android/README.md) is a separate 4K developer preview.
 
 [Handbook](docs/index.md) · [Input modes](docs/output-modes.md) · [Wired testing](docs/wired-test.md)
 
