@@ -3,7 +3,7 @@
 Python 3.10 or newer. OpenController has a single-session CLI and a desktop app for the USB prototype, not a system driver. CLI dry run works without generating any OS keyboard events.
 
 1. Plug in and unlock your iPhone, trust your own computer if prompted, and open OpenController on the phone.
-2. If `iproxy` is already installed, run `iproxy 47823:47823` in one terminal (argument syntax can vary by version; check its help). Keep the local proxy bound to 127.0.0.1. Select the iPhone by device ID if more than one is attached. The receiver does not install or start the proxy.
+2. If `iproxy` is already installed, run `iproxy 47823:47823` in one terminal (argument syntax can vary by version; check its help). Keep the local proxy bound to 127.0.0.1. Select the iPhone by device ID if more than one is attached. The CLI does not install or start the proxy.
 3. In a second terminal at the repository root, run `python3 desktop/open_controller.py --dry-run` (on Windows, `py -3 desktop/open_controller.py --dry-run`).
 4. Type the six-digit code from the iPhone. Press and release pads to see the edges. Disconnect the cable or stop the receiver to test release cleanup.
 
@@ -74,7 +74,7 @@ software-generated input. Linux keyboard output requires the optional `evdev`
 package and existing
 `/dev/uinput` access.
 
-### Trackpad on Linux (source only)
+### Trackpad on Linux
 
 Choose **Trackpad** on both devices. **Test Input** or `--pointer trackpad`
 previews without creating a device. **Enable Trackpad** or `--emit-pointer
@@ -83,10 +83,11 @@ right clicks, dragging and two-axis scrolling. Stop or disconnect to release
 held buttons and close the device. Absolute Tablet is not supported for live
 output on Linux; the CLI can still preview it with `--pointer tablet`.
 
-Live Trackpad uses the same optional `evdev` package and existing write access
-to `/dev/uinput` as Linux keyboard output. There are no setup or permission
-changes. USB and pointer delivery have not been verified on hardware.
-Existing downloads are unchanged.
+The Linux x64 desktop preview includes relative Trackpad and bundles `evdev`.
+Running from source requires installing `evdev` separately. Live output also
+requires existing write access to `/dev/uinput`; Test Input does not. The app
+does not change permissions. USB and pointer delivery have not been verified
+on hardware.
 
 ### Trackpad and Tablet on macOS and Windows
 
@@ -106,8 +107,8 @@ with [INPUT](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winu
 and [MOUSEINPUT](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-mouseinput).
 Use it only with a normal, non-elevated foreground app on your local desktop.
 Windows may reject input; the receiver does not request elevation or install
-an input driver. Windows pointer delivery over USB has not been verified on
-real hardware. Existing downloads may not include these Windows modes.
+an input driver. The Windows x64 desktop preview includes both modes, but
+pointer delivery over USB has not been verified on real hardware.
 
 ### Experimental Gamepad
 
@@ -150,9 +151,9 @@ neither package includes iproxy. The desktop app starts it when it is installed.
 
 The manually triggered **OpenController desktop builds** workflow produces
 `OpenController-Windows-x64.exe`, `OpenController-Linux-x64.tar.gz`, and
-`OpenController-macOS-arm64.dmg` (containing `OpenController.app`), plus the
-portable archives. The native packages are unsigned and not notarized; macOS
-Gatekeeper may block the app until you explicitly allow it. These are not
+`OpenController-macOS-arm64.dmg` (containing `OpenController.app`), and tests the
+portable archives. The macOS app is ad-hoc signed, not notarized; Gatekeeper
+may still block it until you explicitly allow that app. These are not
 installers and do not establish compatibility with all OS versions or
 architectures. Hosted smoke checks on Windows and Linux do not verify physical
 USB, permission prompts, or input delivery; macOS GUI startup needs a hands-on
@@ -212,7 +213,7 @@ not needed for MIDI. Neither mode configures IAC or other system MIDI routes.
    Verify the held note stops and the source is removed. Discard the unsaved
    pattern. Preview and the CLI readiness check do not replace this live test.
 
-### Windows and Linux native GUI downloads
+### Native GUI downloads
 
 - **Windows x64:** Download and run `OpenController-Windows-x64.exe`. No Python
   installation is required. You still need a working USB device setup with
@@ -221,19 +222,21 @@ not needed for MIDI. Neither mode configures IAC or other system MIDI routes.
   `./OpenController/OpenController` from the extracted directory. Keep the
   bundled files together. Built on Ubuntu 22.04 for a compatible glibc-based
   desktop with an available X11/XWayland display. No system Python is required.
-  The package bundles `evdev`, but live keyboard and Gamepad output require write
-  access to `/dev/uinput`. Use **Test Input** without that permission. Install
-  your distribution's `iproxy` separately or use an existing local proxy.
+  The package bundles `evdev`. Live Keyboard, relative Trackpad and experimental
+  Gamepad require write access to `/dev/uinput`. Use **Test Input** without
+  that permission. Install your distribution's `iproxy` separately or use an
+  existing local proxy. Live absolute Tablet is not supported.
 - **macOS arm64:** Open `OpenController-macOS-arm64.dmg` and copy
-  `OpenController.app` to a convenient location. The unsigned, unnotarized app
-  may need explicit approval in macOS privacy/security settings. Live keyboard
-  and pointer output need Accessibility permission for the app itself; MIDI
-  and Test Input do not. The USB helper is separate.
-- Windows and Linux packages support Keyboard and Gamepad preview. Live
-  Gamepad is Linux-only. For Linux Trackpad or Windows Trackpad and Tablet,
-  use the source instructions above. Neither package installs USB helpers or changes
-  permissions. The hosted release build checks GUI startup; that is not a
-  physical USB or gameplay test.
+  `OpenController.app` to **Applications**, then launch the copy. macOS may
+  block this unnotarized preview on first launch. Check the release checksum
+  before using any per-app approval; leave system-wide protections enabled.
+  For live Keyboard, Trackpad or Tablet, use **Allow Input Control…** to grant
+  Accessibility access to that copy. MIDI and Test Input do not need it. The
+  USB helper is separate.
+- Gamepad is preview-only on macOS and Windows; Linux can opt into live output.
+  Windows supports live Keyboard, Trackpad and Tablet. No package installs a
+  USB helper or changes permissions. The hosted Windows and Linux builds check
+  GUI startup, not physical USB or gameplay.
 
 ### Verify a Follow iPhone download before shipping
 
