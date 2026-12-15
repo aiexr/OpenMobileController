@@ -63,10 +63,17 @@ def session_status_after(session: DesktopSession, error: Exception | None) -> st
             return "Keyboard test failed. Check the six-digit code, USB cable and 4K layout. Select Keyboard manually to retry."
         if session.mode == "auto":
             return "Could not read the phone’s mode. Check the code and unlock the iPhone. With an older iPhone app, choose the mode manually."
-        if session.mode == "gamepad":
-            return "No pairing response. Unlock your iPhone, select Gamepad, and check the six-digit code and USB cable."
-        mode = {"keyboard": "a button layout", "midi": "a button layout", "trackpad": "Trackpad", "tablet": "Tablet"}[session.mode]
-        return f"No pairing response. Unlock your iPhone, select {mode} (Trackpad and Tablet must match on both devices), and check the six-digit code and USB cable."
+        mode = {
+            "keyboard": "a button layout", "midi": "a button layout", "gamepad": "Gamepad",
+            "trackpad": "Trackpad", "tablet": "Tablet",
+        }[session.mode]
+        if session.mode in ("trackpad", "tablet"):
+            mode += " (Trackpad and Tablet must match on both devices)"
+        return (
+            "The USB helper answered, but OpenController on your iPhone didn't pair. "
+            f"Unlock your iPhone, open OpenController, select {mode}, and re-enter the six-digit code. "
+            "If it still won't pair, try reconnecting the USB cable."
+        )
     if session.paired.is_set() and (error is None or isinstance(error, ConnectionError)):
         return "iPhone disconnected. Unlock it, check the cable, and reconnect."
     if isinstance(error, TimeoutError) and session.paired.is_set():

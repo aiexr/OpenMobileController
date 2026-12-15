@@ -341,6 +341,29 @@ class DesktopSessionTests(TestCase):
         self.assertIn("select Tablet", message)
         self.assertIn("Trackpad and Tablet must match", message)
 
+    def test_unreachable_manual_usb_helper_is_not_a_pairing_failure(self):
+        session = gui.DesktopSession(live=False, manual=True)
+        with mock.patch.object(gui.socket, "create_connection", side_effect=ConnectionRefusedError):
+            with self.assertRaises(OSError) as caught:
+                session.run("012345")
+        message = gui.session_status_after(session, caught.exception)
+        self.assertIn("Could not reach the USB helper on port 47823", message)
+        self.assertNotIn("six-digit code", message)
+
+    def test_usb_helper_response_does_not_confirm_phone_pairing(self):
+        for desktop_mode, phone_mode in (
+            ("keyboard", "a button layout"), ("midi", "a button layout"), ("gamepad", "Gamepad"),
+        ):
+            with self.subTest(mode=desktop_mode):
+                session = gui.DesktopSession(live=False, manual=True, mode=desktop_mode)
+                session.usb_connected.set()
+                message = gui.session_status_after(session, ConnectionResetError())
+                self.assertIn("USB helper answered", message)
+                self.assertIn("iPhone didn't pair", message)
+                self.assertIn(f"select {phone_mode}", message)
+                self.assertIn("re-enter the six-digit code", message)
+                self.assertNotIn("Trackpad", message)
+
     def test_paired_pointer_mode_mismatch_guides_reconnect(self):
         session = gui.DesktopSession(live=False, manual=True, mode="tablet")
         session.paired.set()
