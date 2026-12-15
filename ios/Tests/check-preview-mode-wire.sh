@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/opencontroller-wire.XXXXXX")
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+
+swiftc -module-cache-path "$work/modules" \
+  "$root/ios/Sources/PointerGeometry.swift" \
+  "$root/ios/Tests/PreviewModeWire.swift" -o "$work/wire"
+"$work/wire" > "$work/fixtures.json"
+python3 "$root/desktop/check_preview_mode_wire.py" < "$work/fixtures.json"

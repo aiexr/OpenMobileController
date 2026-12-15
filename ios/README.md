@@ -32,7 +32,8 @@ Tap the left arrow or swipe the top bar left to hide it. Tap **Show controls** o
 
 1. Connect the unlocked device by USB and trust the computer if prompted.
 2. Keep the app in the foreground. If the status is **Paused** or **USB Error**, open the connection menu and choose **Connect** or **Retry** to listen on device loopback port `47823`.
-3. While **Waiting**, choose **Connect Desktop…** for setup instructions for the current layout. In the [desktop app](../desktop/README.md#desktop-app), select the matching mode, enter the six-digit code shown on the phone, and click **Test Input**. The code changes when the app session restarts. Input is sent only once the status shows **Connected**.
+3. While **Waiting**, choose **Connect Desktop…** for setup instructions for the current layout. In the [desktop app](../desktop/README.md#desktop-app), enter the six-digit code shown on the phone. If both builds support **Follow iPhone**, click **Test Input** to preview the current mode. After switching modes on the phone, click **Test Input** again to reuse the code.
+4. For live output or older builds, select the matching desktop mode explicitly. MIDI uses a keyboard layout on the phone. The code changes when the app session restarts. Input is sent only once the status shows **Connected**.
 
 [Gamepad](../docs/gamepad.md) supports preview on Mac, Windows, and Linux. On Linux, click **Stop**, re-enter the code, and click **Enable Gamepad** to play. Live output requires write access to `/dev/uinput`.
 
@@ -58,13 +59,13 @@ For SDVX, select **Laser mode** from the layout menu. **Swipe** sends relative p
 
 In Trackpad mode, tap with one finger for a left click or two for a right click. Move with one finger and scroll with two. Hold the left-click button with one finger and move on the pad with another to drag.
 
-In Tablet mode, open **Tablet Area** to adjust the teal area that maps to your computer’s main display. Touch inside it to press and drag, then lift to release. The position sliders move the area through the space left over in each direction. At 50% it’s centered. Changes save immediately. **Reset** restores the full canvas.
+In Tablet mode, open **Tablet Area** to adjust the teal area that maps to your computer’s main display. Touch inside it to press and drag, then lift to release. The position sliders move the area through the space left over in each direction. At 50% it’s centered. Full width or height disables the corresponding position slider. Changes save immediately. **Reset** restores the full canvas and **Done** closes the editor.
 
 To move the cursor without pressing, choose **Tablet** and reopen the layout menu. Turn on **Follow Pencil hover**. Hover over the teal area to aim, then touch down to drag. This setting is off by default and requires an iPad and Apple Pencil that support hover on iPadOS 16.1 or later. It doesn’t change how finger input works.
 
 Tablet sends no pressure data or native gestures such as pinch-to-zoom and Spaces swipes.
 
-Pair the desktop with the matching pointer mode (`--pointer trackpad|tablet` previews events, and `--emit-pointer trackpad|tablet` enables macOS cursor output). These sessions use OC2; keyboard layouts keep using OC1. Switching between keyboard and pointer modes or between Trackpad and Tablet releases input and closes the current session, so reconnect the desktop with the matching mode. Physical USB and desktop pointer behavior are not covered by the geometry tests.
+Pair the desktop with the matching pointer mode (`--pointer trackpad|tablet` previews events, and `--emit-pointer trackpad|tablet` enables cursor output on macOS and Windows, or Trackpad only on Linux). These sessions use OC2; keyboard layouts keep using OC1. Switching between keyboard and pointer modes or between Trackpad and Tablet releases input and closes the current session, so reconnect the desktop with the matching mode. Physical USB and desktop pointer behavior are not covered by the geometry tests.
 
 To verify pointer frame limits, relative/scroll transitions and absolute mapping on a Mac:
 
@@ -81,3 +82,15 @@ Open the layout menu and select **Tap haptics**. Turn on **Enabled** and choose 
 ### Gyro Aim (Trackpad)
 
 In Trackpad mode open **Gyro Aim** from the layout menu, enable it, and choose Low, Normal, or High sensitivity. It is off by default. Pair with the desktop, then hold **Hold to aim** and rotate the phone in landscape. Lift to stop. Touch, scroll, and drag continue to work. Device motion is only sampled while you hold the button in a connected foreground session. The desktop receives the usual relative pointer moves, not raw motion data. Physical direction and feel are not covered by the deterministic tests.
+
+## Check matching desktop and iOS pairing without devices
+
+From the repository root on a Mac with Swift and Python 3:
+
+```sh
+./ios/Tests/check-preview-mode-wire.sh
+```
+
+The check pairs the Swift phone modes with the Python desktop's preview
+readers, including fragmented frames, wrong or partial codes, and legacy
+explicit mode compatibility. It cannot confirm physical USB or driver output.
