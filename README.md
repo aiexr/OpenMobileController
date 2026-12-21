@@ -8,7 +8,7 @@ Use your iPhone or iPad as a wired controller for rhythm games, or as a MIDI key
 
 ## Installation
 
-- **iPhone or iPad** — [Build the app in Xcode](ios/README.md#build) for iOS 16 or later. TestFlight is invite-only.
+- **iPhone or iPad (iOS 16+)** — [Open in TestFlight](https://testflight.apple.com/join/wZzAumdm) or [build the app in Xcode](ios/README.md#build).
 - **Mac, Windows or Linux** — [Download the desktop app](https://github.com/aiexr/OpenMobileController/releases) and [install the USB helper](desktop/README.md#desktop-app). Older downloads still use the name **OpenController**.
 
 ## Playing a game

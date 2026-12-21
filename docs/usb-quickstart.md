@@ -1,8 +1,8 @@
 # First USB test
 
-You need OpenMobileController on both ends. TestFlight is invite-only. If you have the source, [build it in Xcode](../ios/README.md#build)
-and sign it for your own iPhone or iPad (iOS 16+). A desktop download alone
-cannot turn your phone into a controller.
+Install OpenMobileController on your computer and your iPhone or iPad (iOS 16+).
+[Open in TestFlight](https://testflight.apple.com/join/wZzAumdm) on your iPhone or iPad, or
+[build the app in Xcode](../ios/README.md#build) on a Mac.
 
 ## Mac (Apple silicon)
 
