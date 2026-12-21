@@ -1,7 +1,7 @@
 """Run the packaged monitor's actual UI callbacks with a synthetic USB phone."""
 from collections import deque
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 from tempfile import TemporaryDirectory
 import json
 import runpy
@@ -40,7 +40,10 @@ class SyntheticPhone:
 
     def recv(self, max_bytes):
         if not self.rest:
-            self.rest = self.incoming.get(timeout=3)
+            try:
+                self.rest = self.incoming.get(timeout=min(3, self.timeout))
+            except Empty as exc:
+                raise TimeoutError from exc
         result, self.rest = self.rest[:max_bytes], self.rest[max_bytes:]
         return result
 
@@ -258,6 +261,11 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False, use_midi=Fa
         assert gamepad.started == [b"OCA 024681\n"]
         assert preview.started == [b"OCA 024681\n"]
         assert not explicit.started and len(available) == 1
+        if selected == "Tablet":
+            for value in ("240 Hz", "Strong"):
+                picker = next(w for w in root.widgets if value in w.options.get("values", ()))
+                assert picker.visible and picker.variable.get() == "Off"
+                picker.variable.set(value)
         if use_midi:
             assert root.find("Preview MIDI") is test
             if host == "Windows":
@@ -267,10 +275,17 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False, use_midi=Fa
         test.click()
         root.until(lambda: bool(explicit.started))
         assert play.disabled and not setup.visible and not available
-        explicit.incoming.put(frame)
-        root.until(lambda: root.has(expected))
+        if selected == "Tablet":
+            assert not root.find("Radial Follow smoothing").visible
+            explicit.incoming.put(frame + b"A 142 13\n")
+            root.until(lambda: root.has("Position: 112, 13"))
+        else:
+            explicit.incoming.put(frame)
+            root.until(lambda: root.has(expected))
         stop.click()
         root.until(lambda: not test.disabled)
+        if selected == "Tablet":
+            assert root.find("Radial Follow smoothing").visible and root.has("240 Hz")
         assert not masked.variable.get()
         root.close()
         assert root.closed

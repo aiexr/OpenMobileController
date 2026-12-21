@@ -30,6 +30,17 @@ versions. Windows builds may contain Microsoft runtime DLLs. Their
 [redistribution terms](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files)
 apply separately. Verify those rights before distributing a Windows binary.
 
+## Tablet filters
+
+Thanks to the authors of these [OpenTabletDriver plugins](https://opentabletdriver.net/Plugins):
+
+- [Temporal Resampler](https://github.com/shmkle/TemporalResampler) by shmkle
+- [Radial Follow Smoothing](https://github.com/AbstractQbit/AbstractOTDPlugins/tree/master/RadialFollow) by AbstractQbit
+
+The display rectangle editor follows [OpenTabletDriver’s](https://github.com/OpenTabletDriver/OpenTabletDriver)
+convention of measuring offsets to the center. OpenMobileController implements
+the editor and filters independently in Python. No driver or plugin code is included.
+
 ## Separate software and artwork
 
 The USB helper (`iproxy`), vJoy, MIDI loopback drivers and games are installed

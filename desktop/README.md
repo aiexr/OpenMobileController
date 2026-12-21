@@ -59,7 +59,7 @@ On Windows, use `py -3 desktop/open_controller_gui.py`.
 2. Select **Keyboard**, **Gamepad** (experimental), **Trackpad**,
    **Tablet**, or **MIDI**. The source app offers Trackpad on macOS, Windows
    and Linux. Tablet and MIDI are available on macOS and Windows.
-   Choose the matching phone mode for Gamepad, Trackpad, Tablet or MIDI.
+   Windows also offers **Air Bar** and **Orbit**. Choose the matching mode on your phone.
 3. Enter the phone's six-digit code. Choose **Test Input** (called
    **Preview MIDI** in MIDI mode) to check the connection without sending
    input, or **Enable** to send live input in the selected mode.
@@ -103,6 +103,12 @@ relative movement or **Enable Tablet** for absolute positioning on the
 primary display. Both modes support left and right clicks, dragging and
 scrolling. Tablet sends mouse input, not pen pressure.
 
+**Display Area** on your computer sets where the pointer lands. Drag a
+rectangle on the preview of your main display or enter its width, height
+and center coordinates. Shift-drag to move it. **Full display** resets it.
+Click **Apply** to use it. The **Tablet Area** on your iPad still controls
+which part of the iPad senses the Pencil.
+
 For the CLI, use the USB forwarding step above and preview with `--pointer
 trackpad` or `--pointer tablet`. To send real input on your own computer,
 use `--emit-pointer trackpad` or `--emit-pointer tablet` instead. Stop with
@@ -115,6 +121,43 @@ Use it only with a normal, non-elevated foreground app on your local desktop.
 Windows may reject input; the receiver does not request elevation or install
 an input driver. The Windows x64 desktop preview includes both modes, but
 pointer delivery over USB has not been verified on real hardware.
+
+#### Tablet filters
+
+Choose **Tablet** under **Output** to see both filters. They start off. You
+can use either one or both, in **Test Input** and **Enable Tablet**.
+
+- **Temporal resampling** fills in positions between reports. Try **240 Hz**
+  if motion looks uneven on a high refresh rate display. The rate is a target.
+  Waiting for the next position adds about one report of delay.
+- **Radial Follow smoothing** reduces small movements and limits how far
+  the cursor trails on fast jumps. Start with **Light** and try **Strong**
+  if the cursor still shakes.
+
+The desktop app smooths first, then interpolates using arrival times over USB.
+It uses the exact contact and lift positions for clicks and drags. The
+[original OpenTabletDriver plugins](../THIRD_PARTY_NOTICES.md#tablet-filters)
+have additional settings. Our version skips prediction and measures the
+radius as a fraction of the active area. You don't need to install a driver.
+
+For the CLI, add `--tablet-hz 240` or `--tablet-smoothing light` to
+`--pointer tablet` or `--emit-pointer tablet`. Available rates are 120, 240
+and 480 Hz. Smoothing accepts `light` or `strong`.
+
+### Orbit
+
+Choose **Orbit** on your iPhone or iPad and in the Windows desktop app.
+Open **Display Area** and drag a square around the playfield. If the circle
+fills the height of a widescreen monitor, try **Fit square**. Click **Apply**,
+enter the pairing code, then click **Enable Orbit**. Tablet and Orbit each
+remember their own rectangle until you quit the desktop app.
+
+Orbit sends up to ten simultaneous contacts through Windows touch input.
+The eight numbered segments are guides. The game decides which zones you hit.
+It needs touchscreen support. A reader that expects a serial touch panel
+needs a separate adapter. Live input is experimental and hasn’t been verified
+with a simulator or a physical device. **Follow iPhone** can preview the
+contact count on Mac, Windows or Linux.
 
 ### Experimental Gamepad
 

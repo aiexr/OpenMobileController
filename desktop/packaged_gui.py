@@ -21,7 +21,7 @@ def check_packaged_window(root, ttk, host: str) -> None:
     picker = pickers[0]
     allowed = tuple(root.tk.splitlist(picker.cget("values")))
     expected = {
-        "Windows": ("Follow iPhone", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad", "Air Bar"),
+        "Windows": ("Follow iPhone", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad", "Air Bar", "Orbit"),
         "Linux": ("Follow iPhone", "Keyboard", "Trackpad", "Gamepad"),
         "Darwin": ("Follow iPhone", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad"),
     }[host]

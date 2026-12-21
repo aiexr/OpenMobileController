@@ -15,9 +15,10 @@ def main():
     source = Path(__file__).resolve().parent
     args.output.mkdir(parents=True, exist_ok=True)
     for title, entry, modules in (
-        ("open-mobile-controller", "open_controller", ("open_controller.py",)),
+        ("open-mobile-controller", "open_controller", ("open_controller.py", "tablet_filters.py")),
         ("open-mobile-controller-monitor", "open_controller_gui",
-         ("open_controller.py", "air_bar.py", "open_controller_gamepad.py", "rhythm_profile.py", "open_controller_gui.py")),
+         ("open_controller.py", "tablet_filters.py", "air_bar.py", "orbit.py", "display_area.py", "open_controller_gamepad.py",
+          "rhythm_profile.py", "open_controller_gui.py")),
     ):
         with tempfile.TemporaryDirectory() as temp:
             staging = Path(temp)

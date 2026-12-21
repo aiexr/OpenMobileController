@@ -100,6 +100,7 @@ final class ControllerTransport {
         case .keyboard: return "Waiting for USB companion"
         case .trackpad: return "Connect desktop in Trackpad mode"
         case .tablet: return "Connect desktop in Tablet mode"
+        case .orbit: return "Connect desktop in Orbit mode"
         case .slider: return "Connect desktop in Air Bar mode"
         case .midi: return "Connect desktop in MIDI mode"
         case .gamepad: return "Connect desktop in Gamepad mode"
@@ -131,7 +132,7 @@ final class ControllerTransport {
         switch mode {
         case .keyboard: return !mouse
         case .trackpad, .tablet: return mouse
-        case .gamepad, .midi, .slider: return false
+        case .gamepad, .midi, .slider, .orbit: return false
         }
     }
 
@@ -155,6 +156,10 @@ final class ControllerTransport {
     private func flushHover() {
         guard mode == .tablet, connected, let frame = hover.takeIfReady(pendingSends: pendingSends) else { return }
         emit(frame.wire)
+    }
+
+    func orbitFrame(_ frame: String) {
+        if mode == .orbit { emit(frame) }
     }
 
     func slider(_ state: SliderState) {
@@ -251,7 +256,9 @@ final class ControllerTransport {
 
     private func startHeartbeat() {
         let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now() + 1, repeating: 1)
+        // Stationary touches still need periodic updates on Windows.
+        let interval: DispatchTimeInterval = mode == .orbit ? .milliseconds(33) : .seconds(1)
+        timer.schedule(deadline: .now() + interval, repeating: interval)
         timer.setEventHandler { [weak self] in self?.emit("P\n") }
         self.timer = timer
         timer.resume()

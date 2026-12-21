@@ -8,6 +8,21 @@ enum PreviewModeWire {
         let keyboard = "D KeyD\nP\n"
         let trackpad = PointerFrame.move(9000, -9000).wire + PointerFrame.scroll(2, -4).wire
         let tablet = PointerFrame.absolute(-21, 12000).wire
+        var orbit = OrbitTouches<Int>()
+        let circle = OrbitTouches<Int>.viewport(in: CGRect(x: 0, y: 0, width: 400, height: 200))
+        precondition(circle == CGRect(x: 100, y: 0, width: 200, height: 200))
+        precondition(!orbit.begin(9, at: circle.origin, in: circle))
+        precondition(orbit.begin(1, at: CGPoint(x: 100, y: 100), in: circle))
+        precondition(orbit.begin(2, at: CGPoint(x: 200, y: 100), in: circle))
+        var touches = orbit.wire(in: circle)
+        precondition(touches == "T 0 0 5000\nT 1 5000 5000\nF\n")
+        orbit.move(2, to: CGPoint(x: 501, y: 100), in: circle)
+        orbit.end(1)
+        precondition(orbit.wire(in: circle) == "T 1 9999 5000\nF\n")
+        touches += orbit.wire(in: circle) + "P\n"
+        orbit.end(2)
+        touches += orbit.wire(in: circle)
+        precondition(orbit.wire(in: circle) == "F\n")
         let gamepad = GamepadFrame.button(.a, true).wire
             + GamepadFrame.stick(.right, SIMD2(-40000, 4)).wire + "R\n"
         let midi = MIDIInstrument.piano.wire(note: 60, down: true) + "R\n"
@@ -16,6 +31,7 @@ enum PreviewModeWire {
             ("keyboard", .keyboard, keyboard),
             ("trackpad", .trackpad, trackpad),
             ("tablet", .tablet, tablet),
+            ("orbit", .orbit, touches),
             ("gamepad", .gamepad, gamepad),
             ("midi", .midi, midi),
             ("slider", .slider, SliderState(cells: 0x80000001, beams: 7).wire),

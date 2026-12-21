@@ -73,7 +73,7 @@ def fixture(modes, *, mode="Follow iPhone", live_enabled=False):
 
 
 class PackageAcceptanceTests(TestCase):
-    windows = ("Follow iPhone", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad", "Air Bar")
+    windows = ("Follow iPhone", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad", "Air Bar", "Orbit")
     linux = ("Follow iPhone", "Keyboard", "Trackpad", "Gamepad")
 
     def check(self, root, host):

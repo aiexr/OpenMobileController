@@ -85,6 +85,12 @@ Tablet sends no pressure data or native gestures such as pinch-to-zoom and Space
 
 Pair the desktop with the matching pointer mode (`--pointer trackpad|tablet` previews events, and `--emit-pointer trackpad|tablet` enables cursor output on macOS and Windows, or Trackpad only on Linux). These sessions use OC2; keyboard layouts keep using OC1. Switching between keyboard and pointer modes or between Trackpad and Tablet releases input and closes the current session, so reconnect the desktop with the matching mode. Physical USB and desktop pointer behavior are not covered by the geometry tests.
 
+## Orbit
+
+Choose **Orbit** for a circular multitouch surface. Tap, hold or slide anywhere
+inside the circle. To line it up with your game, set [Display Area on Windows](../desktop/README.md#orbit).
+Each finger keeps its own position until you lift it.
+
 To verify pointer frame limits, relative/scroll transitions and absolute mapping on a Mac:
 
 ```sh

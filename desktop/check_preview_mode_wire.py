@@ -17,6 +17,7 @@ def check(scenarios: list[dict[str, str]]) -> None:
         "legacy_midi": f"MIDI preview: note {43 + MIDI_PAD_OFFSETS['KeyD']} off",
         "trackpad": "Scroll: 2, -4",
         "tablet": "Position: 0, 9999",
+        "orbit": "Orbit: 0 active",
         "gamepad": "Gamepad preview: Right stick X -32767, Y 4",
     }
     wanted = {("auto", mode) for mode in expected if mode != "legacy_midi"} | {
@@ -47,6 +48,7 @@ def check(scenarios: list[dict[str, str]]) -> None:
             mock.patch.object(gui, "connect", return_value=connection),
             mock.patch.object(gui, "live_keyboard", side_effect=forbidden),
             mock.patch.object(gui, "live_pointer_output", side_effect=forbidden),
+            mock.patch.object(gui.orbit, "windows_touch", side_effect=forbidden),
             mock.patch.object(gui.air_bar, "windows_slider", side_effect=forbidden),
             mock.patch.object(gui, "windows_midi", side_effect=forbidden),
             mock.patch.object(gui, "mac_midi", side_effect=forbidden),

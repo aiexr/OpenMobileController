@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 enum PointerMode: Equatable {
-    case keyboard, trackpad, tablet, gamepad, midi, slider
+    case keyboard, trackpad, tablet, gamepad, midi, slider, orbit
 
     var protocolName: String {
         switch self {
@@ -10,6 +10,7 @@ enum PointerMode: Equatable {
         case .trackpad, .tablet: return "OC2"
         case .gamepad: return "OCG"
         case .slider: return "OCS"
+        case .orbit: return "OCT"
         }
     }
 
@@ -23,6 +24,7 @@ enum PointerMode: Equatable {
         case .gamepad: return "gamepad"
         case .midi: return "midi"
         case .slider: return "slider"
+        case .orbit: return "orbit"
         }
     }
 

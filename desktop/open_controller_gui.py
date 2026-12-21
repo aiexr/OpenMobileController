@@ -14,8 +14,11 @@ from threading import Event, Lock
 import time
 
 import air_bar
+import orbit
+from display_area import DisplayArea, edit_area
 import open_controller_gamepad as gamepad
 from rhythm_profile import Profile, edit_profile
+from tablet_filters import RADIAL, RATES, TabletSettings
 from open_controller import (
     DEFAULT_MIDI_SETTINGS, DEFAULT_PORT, LOOPBACK, MIDI_BASE_MAX, PAIR_TIMEOUT, PAIR_TOKEN,
     midi_note, windows_midi, windows_midi_ports,
@@ -25,7 +28,7 @@ from open_controller import (
 )
 
 
-PHONE_MODE_LABELS = {"slider": "Air Bar", "midi": "MIDI", "keyboard": "Keyboard", "trackpad": "Trackpad", "tablet": "Tablet", "gamepad": "Gamepad"}
+PHONE_MODE_LABELS = {"orbit": "Orbit", "slider": "Air Bar", "midi": "MIDI", "keyboard": "Keyboard", "trackpad": "Trackpad", "tablet": "Tablet", "gamepad": "Gamepad"}
 AUTO_REPLIES = {f"OK {mode}".encode("ascii"): mode for mode in PHONE_MODE_LABELS}
 
 
@@ -171,6 +174,8 @@ class DesktopSession:
         self, *, live: bool, manual: bool, mode: str = "keyboard",
         midi_settings: tuple[int, int, int] = DEFAULT_MIDI_SETTINGS,
         midi_port: tuple[int, str] | None = None,
+        tablet_settings: TabletSettings = TabletSettings(),
+        display_area: DisplayArea | None = None,
         keyboard_test: bool = False,
         profile: Profile | None = None,
     ):
@@ -193,6 +198,12 @@ class DesktopSession:
         self.mode = mode
         self.midi_settings = midi_settings
         self.midi_port = midi_port
+        if mode == "orbit" and live and platform.system() != "Windows":
+            raise ValueError("Live Orbit needs Windows.")
+        if display_area and mode not in ("orbit", "tablet"):
+            raise ValueError("Display Area requires Tablet or Orbit.")
+        self.display_area = display_area
+        self.tablet_settings = tablet_settings
         self.live = live
         self.manual = manual
         self.cancel = Event()
@@ -253,7 +264,9 @@ class DesktopSession:
                 if not self.cancel.is_set():
                     self._pointer = self._pointer_status(op, x, y)
 
-        if mode == "slider":
+        if mode == "orbit":
+            self._read_orbit(reader)
+        elif mode == "slider":
             self._read_slider(reader)
         elif mode in ("keyboard", "midi"):
             read_keyboard_frames(reader.read, preview_key, instrument=mode == "midi")
@@ -262,6 +275,20 @@ class DesktopSession:
         else:
             with self._gamepad_output() as preview_gamepad:
                 gamepad.read_gamepad_frames(reader.read, preview_gamepad)
+
+    def _read_orbit(self, reader: gamepad.Lines) -> None:
+        if self.cancel.is_set():
+            raise Cancelled
+        with orbit.windows_touch(self.display_area) if self.live else nullcontext(None) as output:
+            def receive(contacts):
+                with self._lock:
+                    if self.cancel.is_set():
+                        raise Cancelled
+                    if output is not None:
+                        output(contacts)
+                    self._pointer = f"Orbit: {len(contacts)} active"
+
+            orbit.read_frames(reader.read, receive)
 
     def _read_slider(self, reader: gamepad.Lines) -> None:
         if self.cancel.is_set():
@@ -350,14 +377,20 @@ class DesktopSession:
                 if self.mode == "auto":
                     self._run_auto_preview(conn, token)
                     return
-                if self.mode == "slider":
+                if self.mode in ("slider", "orbit"):
                     reader = gamepad.Lines(conn, interrupted=self.cancel.is_set)
                     conn.settimeout(PAIR_TIMEOUT)
-                    conn.sendall(f"OCS {token}\n".encode("ascii"))
+                    protocol = "OCT" if self.mode == "orbit" else "OCS"
+                    conn.sendall(f"{protocol} {token}\n".encode("ascii"))
                     if reader.read(PAIR_TIMEOUT) != b"OK":
+                        if self.mode == "orbit":
+                            raise ProtocolError("Select Orbit on the phone.")
                         raise ProtocolError("Select Air Bar and Slider I/O on the phone.")
                     self.paired.set()
-                    self._read_slider(reader)
+                    if self.mode == "orbit":
+                        self._read_orbit(reader)
+                    else:
+                        self._read_slider(reader)
                     return
                 if self.mode == "gamepad":
                     gamepad.run_gamepad_session(conn, token, self._gamepad_output)
@@ -386,6 +419,8 @@ class DesktopSession:
 
                 pointer_buttons: set[str] = set()
                 def receive_pointer(op: str, x: int, y: int) -> None:
+                    if op == "A" and self.display_area is not None:
+                        x, y = self.display_area.absolute(x, y)
                     button = op in ("MouseL", "MouseR")
                     if pointer:
                         if button and not x:
@@ -400,7 +435,8 @@ class DesktopSession:
                         self._pointer = self._pointer_status(op, x, y)
 
                 if pointer_mode:
-                    run_pointer_session(conn, token, self.mode, receive_pointer, on_paired=self.paired.set)
+                    run_pointer_session(conn, token, self.mode, receive_pointer, on_paired=self.paired.set,
+                                        tablet_settings=self.tablet_settings)
                 else:
                     run_session(conn, token, receive, midi=self.mode == "midi", on_paired=self.paired.set)
             finally:
@@ -482,7 +518,13 @@ def main() -> int:
     modes["Gamepad"] = "gamepad"
     if host == "Windows":
         modes["Air Bar"] = "slider"
+        modes["Orbit"] = "orbit"
     mode = tk.StringVar(value="Follow iPhone")
+    areas: dict[str, DisplayArea | None] = {}
+    rates = {"Off": 0, **{f"{hz} Hz": hz for hz in RATES}}
+    strengths = {"Off": "off", **{name.title(): name for name in RADIAL}}
+    rate = tk.StringVar(value="Off")
+    strength = tk.StringVar(value="Off")
     midi_values = tuple(tk.StringVar(value=str(value)) for value in DEFAULT_MIDI_SETTINGS) if "MIDI" in modes else ()
     port_label = tk.StringVar()
     midi_ports: dict[str, tuple[int, str]] = {}
@@ -504,7 +546,7 @@ def main() -> int:
         for widget in (test_button, play_button, entry, advanced, demo_button, profile_button,
                        reset_button, mode_picker, *midi_entries):
             widget.state(["disabled"])
-        for widget in (options_button, options, test_button, play_button, profile_row, help_label):
+        for widget in (options_button, options, test_button, play_button, profile_row, help_label, area_row, *tablet_widgets):
             widget.grid_remove()
         if permission_button:
             permission_button.state(["disabled"])
@@ -586,13 +628,19 @@ def main() -> int:
             if host == "Windows" and live and port_label.get() not in midi_ports:
                 status.set("Choose a MIDI output. For FL Studio, create a virtual MIDI port and click Refresh.")
                 return
+        selected_area = areas.get(mode.get())
         try:
+            if selected_area and selected_area.screen != orbit.screen_size(root):
+                raise ValueError("Display size changed. Select Display Area again.")
             session = DesktopSession(
+                display_area=selected_area,
                 live=live, manual=manual.get(), mode=output_mode,
                 midi_settings=midi_settings, midi_port=midi_ports.get(port_label.get()), keyboard_test=keyboard_test,
                 profile=profile if output_mode == "keyboard" else None,
+                tablet_settings=(TabletSettings(rates[rate.get()], strengths[strength.get()])
+                                 if output_mode == "tablet" else TabletSettings()),
             )
-        except ValueError as exc:
+        except (OSError, ValueError) as exc:
             status.set(str(exc))
             return
         show_running("Live input" if live else "Input preview")
@@ -713,6 +761,7 @@ def main() -> int:
                     "midi": (f"Live MIDI on. Sending to {session.midi_port[1]}." if session.midi_port
                              else "Live MIDI on. Enable OpenMobileController MIDI in your DAW."),
                     "gamepad": "Gamepad connected. Live controller output enabled.",
+                    "orbit": "Orbit on. Touches go to the selected display area.",
                     "slider": "Air Bar connected. Slider and air input enabled.",
                 }
                 if session.live:
@@ -725,6 +774,7 @@ def main() -> int:
                             "Tablet": "Live Tablet needs macOS or Windows.",
                             "Gamepad": "Live Gamepad needs Windows or Linux.",
                             "Air Bar": "Live Air Bar needs Windows.",
+                            "Orbit": "Live Orbit needs Windows.",
                         }.get(label, "Live output isn't available on this computer.")
                         status.set(f"{label} detected. Preview only. {requirement}")
                     elif session.keyboard_test and not input_status:
@@ -772,6 +822,42 @@ def main() -> int:
     ttk.Label(fields, text="Output").grid(row=0, column=1, sticky="w")
     mode_picker = ttk.Combobox(fields, textvariable=mode, values=tuple(modes), width=18, state="readonly")
     mode_picker.grid(row=1, column=1, sticky="ew", pady=(4, 0))
+
+    tablet_widgets = []
+    if "Tablet" in modes:
+        for column, (title, variable, choices) in enumerate((
+            ("Temporal resampling", rate, rates), ("Radial Follow smoothing", strength, strengths),
+        )):
+            label = ttk.Label(fields, text=title)
+            label.grid(row=2, column=column, sticky="w", pady=(12, 0))
+            picker = ttk.Combobox(fields, textvariable=variable, values=tuple(choices),
+                                  width=16 if column == 0 else 20, state="readonly")
+            picker.grid(row=3, column=column, sticky="ew", padx=(0, 16 if column == 0 else 0), pady=(4, 0))
+            tablet_widgets.extend((label, picker))
+
+    def choose_area():
+        chosen = mode.get()
+        try:
+            screen = orbit.screen_size(root)
+        except OSError as exc:
+            status.set(str(exc))
+            return
+        previous = areas.get(chosen)
+
+        def apply(area):
+            areas[chosen] = area
+            update_mode()
+            reset_status()
+            show_input("")
+
+        edit_area(root, screen, previous if previous and previous.screen == screen else None, apply)
+
+    area_row = ttk.Frame(fields)
+    area_row.grid(row=4, columnspan=2, sticky="ew", pady=(10, 0))
+    area_row.columnconfigure(0, weight=1)
+    area_label = ttk.Label(area_row)
+    area_label.grid(row=0, column=0, sticky="w")
+    ttk.Button(area_row, text="Display Area…", command=choose_area).grid(row=0, column=1)
 
     mode_help = tk.StringVar()
     help_label = ttk.Label(frame, textvariable=mode_help, wraplength=400)
@@ -889,6 +975,21 @@ def main() -> int:
             reset_status()
             show_input("")
         chosen = mode.get()
+        if chosen in ("Tablet", "Orbit"):
+            area = areas.get(chosen)
+            if area:
+                center_x, center_y = area.left + area.width / 2, area.top + area.height / 2
+                area_label.configure(text=f"{area.width} × {area.height} · Center {center_x:g}, {center_y:g}")
+            else:
+                area_label.configure(text="Full main display")
+            area_row.grid()
+        else:
+            area_row.grid_remove()
+        for widget in tablet_widgets:
+            if chosen == "Tablet":
+                widget.grid()
+            else:
+                widget.grid_remove()
         if chosen == "Keyboard":
             profile_row.grid()
             if profile:
@@ -927,7 +1028,8 @@ def main() -> int:
                 "Choose Trackpad on the phone. One finger moves, two scroll."
                 + (" Enable Trackpad needs evdev and /dev/uinput access." if host == "Linux" else "")
             ),
-            "Tablet": "Tablet maps your device to the main display.",
+            "Tablet": "",
+            "Orbit": "Fit the display area to the circular playfield.",
             "MIDI": "Choose MIDI on your iPhone or iPad. " + (
                 "For FL Studio, select a virtual port here and enable it under MIDI settings → Input. "
                 "For standalone sound, choose Microsoft GS Wavetable Synth."
@@ -935,7 +1037,7 @@ def main() -> int:
                 "In FL Studio, enable OpenMobileController MIDI under MIDI settings → Input."
             ),
         }[chosen])
-        if is_auto:
+        if is_auto or chosen == "Tablet":
             help_label.grid_remove()
         else:
             help_label.grid()

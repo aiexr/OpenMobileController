@@ -13,6 +13,8 @@ import sys
 import time
 import warnings
 
+from tablet_filters import RADIAL, RATES, TabletFilter, TabletSettings
+
 LOOPBACK = "127.0.0.1"
 DEFAULT_PORT = 47823
 MAX_FRAME = 24  # Bytes, excluding LF.
@@ -167,9 +169,12 @@ def _pointer_cleanup(cleanup: Callable[[], None]) -> Iterator[None]:
 def run_pointer_session(
     connection: socket.socket, token: str, mode: str, emit: PointerEmit, *, idle_timeout: float = 15.0,
     on_paired: Callable[[], None] | None = None,
+    tablet_settings: TabletSettings = TabletSettings(),
 ) -> None:
     if not PAIR_TOKEN.fullmatch(token) or mode not in ("trackpad", "tablet"):
         raise ValueError("Pointer pairing requires a six-digit code and one pointer mode.")
+    if mode != "tablet" and tablet_settings.enabled:
+        raise ValueError("Tablet filters require Tablet mode.")
     reader = Frames(connection)
     connection.settimeout(PAIR_TIMEOUT)
     connection.sendall(f"OC2 {token}\n".encode("ascii"))
@@ -177,23 +182,34 @@ def run_pointer_session(
         raise ProtocolError("Pointer pairing rejected; check the code and selected mode.")
     if on_paired is not None:
         on_paired()
-    read_pointer_frames(reader.read, mode, emit, idle_timeout=idle_timeout)
+    tablet = TabletFilter(tablet_settings, emit) if tablet_settings.enabled else None
+    read_pointer_frames(reader.read, mode, emit, idle_timeout=idle_timeout, tablet=tablet)
 
 
 def read_pointer_frames(
     read: Callable[[float], bytes | None], mode: str, emit: PointerEmit, *, idle_timeout: float = 15.0,
+    tablet: TabletFilter | None = None,
 ) -> None:
     buttons = Keys(lambda button, down: emit(button, int(down), 0))
     with _pointer_cleanup(buttons.release):
-        while (frame := read(idle_timeout)) is not None:
+        while True:
+            frame = tablet.read(read, idle_timeout) if tablet else read(idle_timeout)
+            if frame is None:
+                break
             if frame == b"P":
                 continue
             if frame == b"R":
+                if tablet:
+                    tablet.reset()
                 buttons.release()
                 continue
             button = POINTER_BUTTON.fullmatch(frame)
             if button:
                 name = button[1].decode("ascii")
+                if tablet:
+                    tablet.flush()
+                    if frame.startswith(b"U"):
+                        tablet.reset()
                 (buttons.down if frame.startswith(b"D") else buttons.up)(name)
                 continue
             motion = POINTER_MOTION.fullmatch(frame)
@@ -215,7 +231,12 @@ def read_pointer_frames(
                 if opposite_mode:
                     raise PointerModeMismatch("Pointer modes do not match.")
                 raise ProtocolError("Pointer frame exceeds limits or does not match the selected mode.")
-            emit(op, x, y)
+            if tablet and op == "A":
+                tablet.move(x, y)
+            else:
+                if tablet:
+                    tablet.flush()
+                emit(op, x, y)
 
 
 def mac_double_click_interval() -> float:
@@ -780,6 +801,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--emit-keys", action="store_true", help="Opt into real local input on supported hosts.")
     mode.add_argument("--emit-pointer", choices=("trackpad", "tablet"), help="Opt into live local pointer output on macOS, Windows or Linux (Trackpad only on Linux).")
     mode.add_argument("--pointer", choices=("trackpad", "tablet"), help="Preview an OC2 pointer session without emitting OS input.")
+    parser.add_argument("--tablet-hz", type=int, choices=RATES, help="Temporal resampling target in Hz (default off).")
+    parser.add_argument("--tablet-smoothing", choices=tuple(RADIAL), help="Radial Follow strength (default off).")
     mode.add_argument("--emit-midi", action="store_true", help="Send notes to CoreMIDI on macOS or a Windows MIDI output.")
     mode.add_argument("--list-midi-ports", action="store_true", help="List Windows MIDI outputs.")
     parser.add_argument("--midi-port", type=int, help="Windows output index from --list-midi-ports.")
@@ -791,6 +814,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Local iproxy port (default: 47823).")
     parser.add_argument("--idle-timeout", type=float, default=15.0, help="Seconds without a frame before disconnection (default: 15).")
     args = parser.parse_args(argv)
+    pointer_mode = args.pointer or args.emit_pointer
+    if (args.tablet_hz or args.tablet_smoothing) and pointer_mode != "tablet":
+        parser.error("Tablet filters require --pointer tablet or --emit-pointer tablet")
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
     if not 1 <= args.idle_timeout <= 300:
@@ -843,14 +869,14 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{description} open. Press Ctrl+C to stop.", file=sys.stderr)
             conn = cleanup.enter_context(socket.create_connection((LOOPBACK, args.port), timeout=PAIR_TIMEOUT))
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            pointer_mode = args.pointer or args.emit_pointer
             if pointer_mode:
                 if pointer_output is not None:
                     pointer = cleanup.enter_context(pointer_output)
                     print("Live local pointer input enabled. Press Ctrl+C to stop.", file=sys.stderr)
                 else:
                     pointer = lambda op, x, y: print(f"{op} {x} {y}", flush=True)
-                run_pointer_session(conn, token, pointer_mode, pointer, idle_timeout=args.idle_timeout)
+                run_pointer_session(conn, token, pointer_mode, pointer, idle_timeout=args.idle_timeout,
+                                    tablet_settings=TabletSettings(args.tablet_hz or 0, args.tablet_smoothing or "off"))
             else:
                 run_session(conn, token, emit, midi=args.emit_midi, idle_timeout=args.idle_timeout)
     except KeyboardInterrupt:

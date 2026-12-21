@@ -4,13 +4,14 @@ final class ControllerViewController: UIViewController {
     private let transport = ControllerTransport()
     private let surface = PadSurface()
     private let pointer = PointerSurface(frame: .zero)
+    private let orbit = OrbitSurface(frame: .zero)
     private let air = AirBar(frame: .zero)
     private let midi = MIDISurface(frame: .zero)
     private let gamepad = GamepadSurface(frame: .zero)
     private let connectionButton = UIButton(type: .system)
     private let codeButton = UIButton(type: .system)
     private let picker = UIButton(type: .system)
-    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet", "Gamepad", "MIDI", "Air Bar"]
+    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet", "Gamepad", "MIDI", "Air Bar", "Orbit"]
     private var selectedLayout = 0
     private let slideButton = UIButton(type: .system)
     private let showHeader = UIButton(type: .system)
@@ -124,6 +125,8 @@ final class ControllerViewController: UIViewController {
         view.addSubview(midi)
         air.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(air)
+        orbit.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(orbit)
         view.addSubview(showHeader)
 
         let safe = view.safeAreaLayoutGuide
@@ -151,6 +154,10 @@ final class ControllerViewController: UIViewController {
             pointer.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
             pointer.topAnchor.constraint(equalTo: surface.topAnchor),
             pointer.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
+            orbit.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            orbit.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            orbit.topAnchor.constraint(equalTo: surface.topAnchor),
+            orbit.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
             air.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
             air.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
             air.topAnchor.constraint(equalTo: surface.topAnchor),
@@ -166,6 +173,8 @@ final class ControllerViewController: UIViewController {
         ])
 
         surface.onController = { [weak self] frame in self?.transport.gamepadFrame(frame) }
+        orbit.onFrame = { [weak self] frame in self?.transport.orbitFrame(frame) }
+        orbit.onTap = { [weak self] in self?.requestTapFeedback() }
         air.onSlider = { [weak self] state in self?.transport.slider(state) }
         air.onTap = { [weak self] in self?.requestTapFeedback() }
         air.onKey = { [weak self] key, down in
@@ -208,6 +217,7 @@ final class ControllerViewController: UIViewController {
             if connected != self.wasConnected {
                 self.wasConnected = connected
                 // Do not carry pads pressed before pairing across the handshake.
+                self.orbit.clear(emit: false)
                 self.air.clear(emit: false)
                 self.midi.clear()
                 self.surface.clear(emit: false)
@@ -291,6 +301,8 @@ final class ControllerViewController: UIViewController {
             let mode = transport.mode == .trackpad ? "Trackpad" : "Tablet"
             let systems = transport.mode == .trackpad ? "Mac, Windows or Linux" : "Mac or Windows"
             desktop = "In OpenMobileController on \(systems), choose \(mode), enter the code, then click Test Input. For live input, click Stop, re-enter the code, then click Enable \(mode). The app uses iproxy for USB forwarding."
+        case .orbit:
+            desktop = "On Windows choose Orbit. Set Display Area to the playfield, enter the code and choose Enable Orbit."
         case .slider:
             desktop = "On Windows choose Air Bar and enter the code. Enable Air Bar sends slider and air input to a compatible Brokenithm reader."
         case .midi:
@@ -315,6 +327,7 @@ final class ControllerViewController: UIViewController {
     private func setHeaderCollapsed(_ collapsed: Bool) {
         guard collapsed != isHeaderCollapsed else { return }
         isHeaderCollapsed = collapsed
+        orbit.clear(emit: false)
         air.clear(emit: false)
         surface.clear(emit: transport.mode == .gamepad)
         pointer.clear(emit: false)
@@ -383,6 +396,7 @@ final class ControllerViewController: UIViewController {
     private func stopInput() {
         invalidateTapFeedback()
         transport.stop()
+        orbit.clear(emit: false)
         air.clear(emit: false)
         surface.clear(emit: false)
         pointer.clear(emit: false)
@@ -575,6 +589,7 @@ final class ControllerViewController: UIViewController {
         let mode: PointerMode
         switch index {
         case 3, 4: mode = controller ? .gamepad : .keyboard
+        case 10: mode = .orbit
         case 9: mode = controller ? .slider : .keyboard
         case 5: mode = .trackpad
         case 6: mode = .tablet
@@ -585,6 +600,7 @@ final class ControllerViewController: UIViewController {
         let isPointer = mode == .trackpad || mode == .tablet
         // Layouts may share a transport (e.g. IIDX and the generic gamepad).
         // Release the old surface before handing that stream to the new one.
+        orbit.clear(emit: true)
         air.clear(emit: true)
         if !surface.isHidden { surface.clear(emit: true) }
         gamepad.clear(emit: true)
@@ -598,6 +614,7 @@ final class ControllerViewController: UIViewController {
         midi.isHidden = mode != .midi
         gamepad.isHidden = index != 7
         gamepad.connected = transport.connected && index == 7
+        orbit.isHidden = mode != .orbit
         air.isHidden = rhythm != .air
         surface.isHidden = rhythm == nil || rhythm == .air
         slideButton.isHidden = surface.isHidden
