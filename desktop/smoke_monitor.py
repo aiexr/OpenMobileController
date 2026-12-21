@@ -88,7 +88,8 @@ class Widget:
             self.disabled = False
 
     def configure(self, *, text=None, **options):
-        self.text = text
+        if text is not None:
+            self.text = text
         self.options.update(options)
 
     def click(self):
@@ -103,7 +104,7 @@ class Root:
         self.ui_flow = ui_flow
         self.closed = False
 
-    title = minsize = columnconfigure = wait_window = transient = wait_visibility = grab_set = Widget.noop
+    title = minsize = resizable = rowconfigure = columnconfigure = wait_window = transient = wait_visibility = grab_set = Widget.noop
 
     def protocol(self, event, callback):
         assert event == "WM_DELETE_WINDOW"
@@ -161,6 +162,7 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False, use_midi=Fa
     def flow(root):
         masked = next(w for w in root.widgets if w.options.get("show") == "•")
         assert root.has("Follow iPhone") and root.find("Preview only").disabled
+        root.find("Options").click()
         root.find("Use existing USB helper").options["variable"].set(True)
         masked.variable.set("024681")
         test = root.find("Test Input")
@@ -169,8 +171,10 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False, use_midi=Fa
         play = root.find("Preview only")
         offline = root.find("Try without a phone")
         stop = root.find("Stop")
+        assert not stop.visible and not play.visible and test.visible
         offline.click()
-        assert root.has("Offline demo: Keyboard detected") and root.has("D released")
+        assert stop.visible and not play.visible and not test.visible
+        assert root.has("Keyboard detected") and root.has("D released")
         assert offline.disabled and test.disabled and play.disabled
         assert setup.disabled and not setup.visible
         setup.command()
@@ -247,7 +251,8 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False, use_midi=Fa
         root.until(lambda: not test.disabled)
         assert not setup.visible and setup.disabled
         assert root.find("Enable " + selected) is play and not play.disabled
-        assert root.has(selected + " selected.") and root.has("No input yet")
+        assert root.has(selected + " selected.") and not root.has(expected)
+        assert play.visible and test.visible and not stop.visible
         assert masked.variable.get() == "024681"
         assert tablet.started == trackpad.started == [b"OCA 024681\n"]
         assert gamepad.started == [b"OCA 024681\n"]
@@ -292,6 +297,7 @@ def test_keyboard_retry(archive: Path, host: str):
     def flow(root):
         masked = next(w for w in root.widgets if w.options.get("show") == "•")
         masked.variable.set("024681")
+        root.find("Options").click()
         root.find("Use existing USB helper").options["variable"].set(True)
         test, retry = root.find("Test Input"), root.find("Test Keyboard")
         play = root.find("Preview only")
@@ -312,14 +318,14 @@ def test_keyboard_retry(archive: Path, host: str):
         root.until(lambda: not retry.disabled)
         assert old.started == [b"OCA 024681\n"] and not keyboard.started
         assert retry.visible and not retry.disabled and root.has("select 4K")
-        assert root.has("No input yet") and play.disabled
+        assert not root.has("J pressed") and play.disabled
         assert masked.variable.get() == "024681"
         retry.click()
         retry.command()  # A duplicate click cannot open another connection.
         root.until(lambda: root.has("Hold D"))
         assert keyboard.started == [b"OC1 024681\n"] and not available
         assert not retry.visible and retry.disabled and play.disabled
-        assert root.has("No input yet")
+        assert not root.has("J pressed")
         keyboard.incoming.put(b"D KeyD\n")
         root.until(lambda: root.has("D pressed"))
         keyboard.incoming.put(b"U KeyD\n")
@@ -339,6 +345,7 @@ def test_profile(archive, host):
     phone = SyntheticPhone("keyboard", "OC1")
 
     def flow(root):
+        root.find("Options").click()
         root.find("Use existing USB helper").options["variable"].set(True)
         next(w for w in root.widgets if w.options.get("show") == "•").variable.set("024681")
         next(w for w in root.widgets if w.variable and w.variable.get() == "Follow iPhone").variable.set("Keyboard")

@@ -59,9 +59,13 @@ def edit_profile(parent, active: Profile | None, apply):
 
     window = tk.Toplevel(parent)
     window.title("4K bindings")
+    window.resizable(False, False)
     window.transient(parent)
-    panel = ttk.Frame(window, padding=16)
-    panel.pack()
+    window.columnconfigure(0, weight=1)
+    panel = ttk.Frame(window, padding=(20, 16))
+    panel.grid(sticky="ew")
+    for column in range(4):
+        panel.columnconfigure(column, weight=1)
     name = tk.StringVar(window)
     keys = [tk.StringVar(window) for _ in SOURCES]
     message = tk.StringVar(window)
@@ -70,7 +74,7 @@ def edit_profile(parent, active: Profile | None, apply):
         name.set(profile.name)
         for field, key in zip(keys, profile.keys):
             field.set(key)
-        message.set("Preview only. Apply to use these keys in Keyboard mode.")
+        message.set("Apply to use these keys in Keyboard mode.")
 
     def load():
         path = filedialog.askopenfilename(parent=window, filetypes=[("4K profiles", "*.json")])
@@ -102,10 +106,14 @@ def edit_profile(parent, active: Profile | None, apply):
         ttk.Label(panel, text=f"Lane {index + 1} · {SOURCES[index][-1]}").grid(row=2, column=index, pady=(14, 4))
         ttk.Combobox(panel, textvariable=key, values=CHOICES, width=6, state="readonly").grid(row=3, column=index)
     ttk.Label(panel, textvariable=message, wraplength=330).grid(row=4, column=0, columnspan=4, pady=12)
-    for index, (label, action) in enumerate([
-        ("Load…", load), ("Save as…", lambda: finish(True)), ("Cancel", window.destroy), ("Apply", finish)
-    ]):
-        ttk.Button(panel, text=label, command=action).grid(row=5, column=index)
+    ttk.Separator(window).grid(sticky="ew")
+    footer = ttk.Frame(window, padding=(18, 12))
+    footer.grid(sticky="ew")
+    footer.columnconfigure(2, weight=1)
+    ttk.Button(footer, text="Load…", command=load).grid(row=0, column=0)
+    ttk.Button(footer, text="Save as…", command=lambda: finish(True)).grid(row=0, column=1, padx=(8, 0))
+    ttk.Button(footer, text="Cancel", command=window.destroy).grid(row=0, column=3, padx=(24, 8))
+    ttk.Button(footer, text="Apply", command=finish, default="active").grid(row=0, column=4)
     preview(active or Profile("My 4K", tuple("DFJK")))
     window.wait_visibility()
     window.grab_set()

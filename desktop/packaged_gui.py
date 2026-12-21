@@ -36,12 +36,22 @@ def check_packaged_window(root, ttk, host: str) -> None:
 
     if not button("Preview only").instate(("disabled",)) or button("Test Input").instate(("disabled",)):
         raise RuntimeError("Follow iPhone must offer Test Input only.")
-    if button("Try without a phone").instate(("disabled",)):
+    demo = button("Try without a phone")
+    if (not button("Test Input").winfo_ismapped() or button("Preview only").winfo_ismapped()
+            or button("Stop").winfo_ismapped() or demo.winfo_ismapped()):
+        raise RuntimeError("Idle controls should offer Test Input and keep the demo in Options.")
+    options = button("Options")
+    if not options.winfo_ismapped():
+        raise RuntimeError("Missing Options button.")
+    options.invoke()
+    root.update()
+    if not demo.winfo_ismapped() or demo.instate(("disabled",)):
         raise RuntimeError("The offline demo must be usable without connecting.")
+    options.invoke()
     picker.set("Keyboard")
     picker.event_generate("<<ComboboxSelected>>")
     root.update()
-    if button("Enable Keyboard").instate(("disabled",)):
+    if not button("Enable Keyboard").winfo_ismapped() or button("Enable Keyboard").instate(("disabled",)):
         raise RuntimeError("Explicit Keyboard mode must still offer live output.")
 
 

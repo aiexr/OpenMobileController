@@ -13,10 +13,14 @@ class Widget:
 
 
 class Button(Widget):
-    def __init__(self, text, *, disabled=False):
+    def __init__(self, text, *, disabled=False, mapped=True):
         super().__init__()
         self.text = text
         self.disabled = disabled
+        self.mapped = mapped
+
+    def winfo_ismapped(self):
+        return self.mapped
 
     def cget(self, key):
         assert key == "text"
@@ -49,6 +53,7 @@ class ModePicker(Widget):
         assert self.mode == "Keyboard"
         self.play.text = "Enable Keyboard"
         self.play.disabled = False
+        self.play.mapped = True
 
 
 class Window(Widget):
@@ -59,9 +64,12 @@ class Window(Widget):
 
 
 def fixture(modes, *, mode="Follow iPhone", live_enabled=False):
-    play = Button("Preview only", disabled=not live_enabled)
+    play = Button("Preview only", disabled=not live_enabled, mapped=False)
     picker = ModePicker(modes, play, mode=mode)
-    return Window(Widget(picker), Widget(Button("Test Input"), Button("Try without a phone"), play)), picker
+    demo = Button("Try without a phone", mapped=False)
+    options = Button("Options")
+    options.invoke = lambda: setattr(demo, "mapped", not demo.mapped)
+    return Window(Widget(picker), Widget(Button("Test Input"), demo, options, Button("Stop", mapped=False), play)), picker
 
 
 class PackageAcceptanceTests(TestCase):

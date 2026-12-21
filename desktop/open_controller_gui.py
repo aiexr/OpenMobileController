@@ -459,15 +459,17 @@ def main() -> int:
         return 1
 
     root.title("OpenMobileController")
-    root.minsize(470, 390)
+    root.minsize(448, 215)
+    root.resizable(False, False)
+    root.rowconfigure(0, weight=1)
     root.columnconfigure(0, weight=1)
-    frame = ttk.Frame(root, padding=22)
+    frame = ttk.Frame(root, padding=(22, 18))
     frame.grid(sticky="nsew")
     frame.columnconfigure(0, weight=1)
 
     code = tk.StringVar()
-    status = tk.StringVar(value="Not connected" if find_proxy() else usb_setup_hint(platform.system()))
-    last = tk.StringVar(value="No input yet")
+    status = tk.StringVar()
+    last = tk.StringVar()
     access_status = tk.StringVar()
     manual = tk.BooleanVar(value=False)
     host = platform.system()
@@ -492,6 +494,26 @@ def main() -> int:
     retry_offer: object | None = None
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="opencontroller-usb")
 
+    def reset_status() -> None:
+        status.set("Enter the six-digit code from your iPhone or iPad."
+                   if manual.get() or find_proxy() else usb_setup_hint(host))
+
+    def show_running(title: str) -> None:
+        hide_retry()
+        heading.configure(text=title)
+        for widget in (test_button, play_button, entry, advanced, demo_button, profile_button,
+                       reset_button, mode_picker, *midi_entries):
+            widget.state(["disabled"])
+        for widget in (options_button, options, test_button, play_button, profile_row, help_label):
+            widget.grid_remove()
+        if permission_button:
+            permission_button.state(["disabled"])
+            access_row.grid_remove()
+        if midi_options:
+            midi_options.grid_remove()
+        stop_button.grid()
+        stop_button.state(["!disabled"])
+
     def refresh_access() -> None:
         if host != "Darwin" or mode.get() in ("Gamepad", "MIDI"):
             return
@@ -501,11 +523,17 @@ def main() -> int:
             access_status.set(f"Accessibility status unavailable: {exc}")
         else:
             access_status.set(
-                "Accessibility: allowed for this app." if allowed else
-                "Accessibility: not allowed for this app. Test Input works without it."
+                "Input control allowed." if allowed else
+                "Live input needs permission."
             )
 
     def idle() -> None:
+        heading.configure(text="Connect over USB")
+        stop_button.grid_remove()
+        options_button.grid()
+        test_button.grid()
+        if show_options:
+            options.grid()
         setup_button.grid_remove()
         setup_button.state(["disabled"])
         for widget in (test_button, play_button, entry, advanced, demo_button, profile_button, reset_button):
@@ -567,14 +595,8 @@ def main() -> int:
         except ValueError as exc:
             status.set(str(exc))
             return
-        hide_retry()
-        mode_picker.state(["disabled"])
-        for widget in (test_button, play_button, entry, advanced, demo_button, profile_button, reset_button, *midi_entries):
-            widget.state(["disabled"])
-        if permission_button:
-            permission_button.state(["disabled"])
-        stop_button.state(["!disabled"])
-        last.set("No input yet")
+        show_running("Live input" if live else "Input preview")
+        show_input("")
         status.set("Starting MIDI and connecting to iPhone…" if live and output_mode == "midi" else "Connecting to iPhone…")
         future = executor.submit(session.run, token)
 
@@ -587,17 +609,12 @@ def main() -> int:
         except (ValueError, ProtocolError):
             status.set("Offline demo couldn't load. No USB connection was attempted.")
             return
-        hide_retry()
         marker = demo = object()
-        for widget in (test_button, play_button, entry, advanced, demo_button, profile_button, reset_button, mode_picker, *midi_entries):
-            widget.state(["disabled"])
-        if permission_button:
-            permission_button.state(["disabled"])
-        stop_button.state(["!disabled"])
+        show_running("Offline demo")
         steps = [
-            (f"Offline demo: {first_mode} detected.", first_input),
-            ("Offline demo: layout changed; Test Input reconnects.", "No input yet"),
-            (f"Offline demo: {second_mode} detected after reconnect.", second_input),
+            (f"{first_mode} detected.", first_input),
+            ("Layout changed. Reconnecting…", ""),
+            (f"{second_mode} detected after reconnect.", second_input),
             ("Offline demo finished. No phone connected and no input sent.", second_input),
         ]
 
@@ -607,7 +624,7 @@ def main() -> int:
                 return
             message, sample = steps[index]
             status.set(message)
-            last.set(sample)
+            show_input(sample)
             if index + 1 < len(steps):
                 root.after(1400, lambda: step(index + 1))
             else:
@@ -643,7 +660,7 @@ def main() -> int:
         if demo is not None:
             demo = None
             status.set("Offline demo stopped. No input sent.")
-            last.set("No input yet")
+            show_input("")
             idle()
             return
         if session:
@@ -666,7 +683,7 @@ def main() -> int:
         if session is not None and future is not None:
             input_status = session.last_input_status()
             if input_status:
-                last.set(input_status)
+                show_input(input_status)
             if future.done():
                 error = future.exception()
                 reason = session_status_after(session, error)
@@ -679,7 +696,7 @@ def main() -> int:
                 if pending_output and not closing and can_retest and (error is None or isinstance(error, Cancelled)):
                     mode.set(pending_output)
                     status.set(f"{pending_output} selected. Choose Enable {pending_output} to send input.")
-                    last.set("No input yet")
+                    show_input("")
                 else:
                     status.set(reason + (" Choose Test Input to reconnect." if can_retest else ""))
                 pending_output = None
@@ -740,29 +757,42 @@ def main() -> int:
         if future is None:
             root.destroy()
 
-    ttk.Label(frame, text="OpenMobileController", font=("TkDefaultFont", 23, "bold")).grid(sticky="w")
-    ttk.Label(frame, text="Plug in your iPhone, open the app, and enter its code.").grid(sticky="w", pady=(6, 14))
-    ttk.Label(frame, text="Output").grid(sticky="w")
-    mode_picker = ttk.Combobox(frame, textvariable=mode, values=tuple(modes), width=18, state="readonly")
-    mode_picker.grid(sticky="w", pady=(3, 10))
+    heading = ttk.Label(frame, font=("TkDefaultFont", 17, "bold"))
+    heading.grid(sticky="w")
+    ttk.Label(frame, textvariable=status, wraplength=400).grid(sticky="w", pady=(4, 0))
+
+    fields = ttk.Frame(frame)
+    fields.grid(sticky="ew", pady=(18, 0))
+    fields.columnconfigure(0, weight=1)
+    fields.columnconfigure(1, weight=1)
+    ttk.Label(fields, text="Pairing code").grid(row=0, column=0, sticky="w")
+    entry = ttk.Entry(fields, textvariable=code, width=14, show="•")
+    entry.grid(row=1, column=0, sticky="ew", padx=(0, 16), pady=(4, 0))
+    entry.bind("<Return>", lambda _event: start(False))
+    ttk.Label(fields, text="Output").grid(row=0, column=1, sticky="w")
+    mode_picker = ttk.Combobox(fields, textvariable=mode, values=tuple(modes), width=18, state="readonly")
+    mode_picker.grid(row=1, column=1, sticky="ew", pady=(4, 0))
+
     mode_help = tk.StringVar()
-    ttk.Label(frame, textvariable=mode_help, wraplength=400).grid(sticky="w", pady=(0, 8))
+    help_label = ttk.Label(frame, textvariable=mode_help, wraplength=400)
+    help_label.grid(sticky="w", pady=(12, 0))
     profile: Profile | None = None
 
     def set_profile(selected):
         nonlocal profile
         profile = selected
-        last.set("No input yet")
+        show_input("")
         status.set("Keyboard off. Test Input to preview.")
         update_mode()
 
     profile_row = ttk.Frame(frame)
-    profile_row.grid(sticky="w", pady=(0, 8))
+    profile_row.grid(sticky="ew", pady=(10, 0))
     profile_button = ttk.Button(profile_row, text="4K bindings…",
                                 command=lambda: edit_profile(root, profile, set_profile))
-    profile_button.pack(side="left")
+    profile_row.columnconfigure(0, weight=1)
+    profile_button.grid(row=0, column=1)
     reset_button = ttk.Button(profile_row, text="Use phone keys", command=lambda: set_profile(None))
-    reset_button.pack(side="left")
+    reset_button.grid(row=0, column=0, sticky="e", padx=(0, 8))
     midi_options = None
     midi_entries = []
 
@@ -779,7 +809,7 @@ def main() -> int:
 
     if "MIDI" in modes:
         midi_options = ttk.Frame(frame)
-        midi_options.grid(sticky="w", pady=(0, 10))
+        midi_options.grid(sticky="w", pady=(12, 0))
         labels = (f"Legacy base (0–{MIDI_BASE_MAX})", "Channel (1–16)", "Velocity (1–127)")
         for column, (label, value) in enumerate(zip(labels, midi_values)):
             ttk.Label(midi_options, text=label).grid(row=0, column=column, sticky="w", padx=(0, 12))
@@ -794,49 +824,76 @@ def main() -> int:
             refresh_button = ttk.Button(port_row, text="Refresh", command=refresh_ports)
             refresh_button.pack(side="left", padx=6)
             midi_entries.extend((port_picker, refresh_button))
-    ttk.Label(frame, text="Pairing code").grid(sticky="w")
-    entry = ttk.Entry(frame, textvariable=code, width=14, show="•")
-    entry.grid(sticky="w", pady=(3, 10))
-    entry.bind("<Return>", lambda _event: start(False))
-
-    buttons = ttk.Frame(frame)
-    buttons.grid(sticky="w")
-    test_button = ttk.Button(buttons, text="Test Input", command=lambda: start(False))
-    test_button.pack(side="left")
-    play_button = ttk.Button(buttons, text="Enable Keyboard", command=lambda: start(True))
-    play_button.pack(side="left", padx=8)
-    stop_button = ttk.Button(buttons, text="Stop", command=stop)
-    stop_button.pack(side="left")
-    preview_actions = ttk.Frame(frame)
-    preview_actions.grid(sticky="w", pady=(8, 0))
-    demo_button = ttk.Button(preview_actions, text="Try without a phone", command=start_demo)
-    demo_button.grid(row=0, column=0)
-    retry_button = ttk.Button(preview_actions, text="Test Keyboard", command=lambda: start(False, keyboard_test=True))
-    retry_button.grid(row=0, column=1, padx=(8, 0))
-    setup_button = ttk.Button(preview_actions, command=prepare_output)
-    setup_button.grid(row=0, column=1, padx=(8, 0))
-
-    ttk.Label(frame, textvariable=status, wraplength=400).grid(sticky="w", pady=(10, 2))
-    ttk.Label(frame, textvariable=last).grid(sticky="w")
-    if host == "Darwin":
-        access_label = ttk.Label(frame, textvariable=access_status, wraplength=400)
-        access_label.grid(sticky="w", pady=(4, 0))
-    ttk.Separator(frame).grid(sticky="ew", pady=10)
-    advanced = ttk.Checkbutton(frame, text="Use existing USB helper", variable=manual)
-    advanced.grid(sticky="w")
     permission_button = None
     if host == "Darwin":
-        permission_button = ttk.Button(frame, text="Allow Input Control…", command=request_access)
-        permission_button.grid(sticky="w", pady=(6, 0))
+        access_row = ttk.Frame(frame)
+        access_row.grid(sticky="ew", pady=(12, 0))
+        access_row.columnconfigure(0, weight=1)
+        ttk.Label(access_row, textvariable=access_status, wraplength=222).grid(row=0, column=0, sticky="w")
+        permission_button = ttk.Button(access_row, text="Allow Input Control…", command=request_access)
+        permission_button.grid(row=0, column=1, padx=(8, 0))
+
+    last_label = ttk.Label(frame, textvariable=last, wraplength=400)
+    last_label.grid(sticky="w", pady=(12, 0))
+    last_label.grid_remove()
+
+    def show_input(value: str) -> None:
+        if last.get() == value:
+            return
+        last.set(value)
+        if value:
+            last_label.grid()
+        else:
+            last_label.grid_remove()
+
+    show_options = False
+    options = ttk.Frame(frame)
+    options.grid(sticky="ew", pady=(14, 0))
+    options.grid_remove()
+    options.columnconfigure(0, weight=1)
+    advanced = ttk.Checkbutton(options, text="Use existing USB helper", variable=manual, command=reset_status)
+    advanced.grid(row=0, column=0, sticky="w")
+    demo_button = ttk.Button(options, text="Try without a phone", command=start_demo)
+    demo_button.grid(row=0, column=1, padx=(8, 0))
+
+    def toggle_options() -> None:
+        nonlocal show_options
+        show_options = not show_options
+        if show_options:
+            options.grid()
+        else:
+            options.grid_remove()
+        options_button.configure(text="Hide Options" if show_options else "Options")
+
+    ttk.Separator(root).grid(row=1, column=0, sticky="ew")
+    footer = ttk.Frame(root, padding=(20, 12))
+    footer.grid(row=2, column=0, sticky="ew")
+    footer.columnconfigure(0, weight=1)
+    options_button = ttk.Button(footer, text="Options", command=toggle_options)
+    options_button.grid(row=0, column=0, sticky="w")
+    retry_button = ttk.Button(footer, text="Test Keyboard", command=lambda: start(False, keyboard_test=True))
+    retry_button.grid(row=0, column=1, padx=(8, 0))
+    test_button = ttk.Button(footer, text="Test Input", command=lambda: start(False))
+    test_button.grid(row=0, column=2, padx=(8, 0))
+    play_button = ttk.Button(footer, command=lambda: start(True))
+    play_button.grid(row=0, column=3, padx=(8, 0))
+    stop_button = ttk.Button(footer, text="Stop", command=stop)
+    stop_button.grid(row=0, column=4, padx=(8, 0))
+    setup_button = ttk.Button(footer, command=prepare_output, default="active")
+    setup_button.grid(row=0, column=5, padx=(8, 0))
 
     def update_mode(_event=None) -> None:
         hide_retry()
         if _event is not None:
-            status.set("Not connected" if manual.get() or find_proxy() else usb_setup_hint(host))
-            last.set("No input yet")
+            reset_status()
+            show_input("")
         chosen = mode.get()
         if chosen == "Keyboard":
             profile_row.grid()
+            if profile:
+                reset_button.grid()
+            else:
+                reset_button.grid_remove()
             reset_button.state(["!disabled" if profile else "disabled"])
         else:
             profile_row.grid_remove()
@@ -844,11 +901,16 @@ def main() -> int:
         is_gamepad = chosen == "Gamepad"
         is_auto = chosen == "Follow iPhone"
         preview_only = is_auto or (is_gamepad and host not in ("Windows", "Linux"))
-        test_button.configure(text="Preview MIDI" if is_midi else "Test Input")
-        play_button.configure(text="Preview only" if preview_only else f"Enable {chosen}")
+        if preview_only:
+            play_button.grid_remove()
+        else:
+            play_button.grid()
+        test_button.configure(text="Preview MIDI" if is_midi else "Test Input",
+                              default="active" if preview_only else "normal")
+        play_button.configure(text="Preview only" if preview_only else f"Enable {chosen}", default="active")
         play_button.state(["disabled" if preview_only else "!disabled"])
         mode_help.set({
-            "Follow iPhone": "Test the mode open on your phone. Try a control to see setup options.",
+            "Follow iPhone": "",
             "Keyboard": (f"4K · {profile.name}: {' / '.join(profile.keys)}\n"
                          "Select 4K on the phone. Only D, F, J and K are remapped; other keys are ignored."
                          if profile else "On the phone, choose a pad or arcade layout."),
@@ -856,7 +918,7 @@ def main() -> int:
             "Gamepad": (
                 "Use Gamepad or choose Controller output in SDVX or IIDX. Enable Gamepad needs vJoy device 1 with X, Y and at least 7 buttons."
                 if host == "Windows" else
-                "Experimental. Select Gamepad on the phone. Preview only on this computer; use Test Input."
+                "Mac supports Gamepad preview only."
                 if preview_only else
                 "Experimental. Select Gamepad on the phone. Test Input previews only. Enable Gamepad needs evdev and /dev/uinput access."
             ),
@@ -864,14 +926,18 @@ def main() -> int:
                 "Choose Trackpad on the phone. One finger moves, two scroll."
                 + (" Enable Trackpad needs evdev and /dev/uinput access." if host == "Linux" else "")
             ),
-            "Tablet": "Choose Tablet on the phone. The touch surface maps to your main display.",
+            "Tablet": "Tablet maps your device to the main display.",
             "MIDI": "Choose MIDI on your iPhone or iPad. " + (
                 "For FL Studio, select a virtual port here and enable it under MIDI settings → Input. "
                 "For standalone sound, choose Microsoft GS Wavetable Synth."
                 if host == "Windows" else
-                "Click Enable MIDI, then enable OpenMobileController MIDI under FL Studio’s MIDI settings → Input."
+                "In FL Studio, enable OpenMobileController MIDI under MIDI settings → Input."
             ),
         }[chosen])
+        if is_auto:
+            help_label.grid_remove()
+        else:
+            help_label.grid()
         if midi_options is not None:
             if is_midi:
                 midi_options.grid()
@@ -882,17 +948,15 @@ def main() -> int:
             else:
                 midi_options.grid_remove()
         if permission_button:
-            permission_button.state(["disabled" if is_auto or is_midi or is_gamepad else "!disabled"])
-            if is_gamepad or is_midi:
-                access_label.grid_remove()
+            if is_auto or is_midi or is_gamepad:
+                access_row.grid_remove()
+                permission_button.state(["disabled"])
             else:
-                access_label.grid()
+                access_row.grid()
+                permission_button.state(["!disabled"])
                 refresh_access()
-            if is_midi:
-                permission_button.grid_remove()
-            else:
-                permission_button.grid()
 
+    reset_status()
     mode_picker.bind("<<ComboboxSelected>>", update_mode)
     idle()
     entry.focus_set()

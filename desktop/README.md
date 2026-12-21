@@ -60,11 +60,11 @@ python3 desktop/open_controller_gui.py
 
 The desktop app starts and stops `iproxy` automatically if installed. On macOS,
 `brew install libusbmuxd` installs it. If you've started `iproxy` yourself on
-port 47823, select **Use existing USB helper**. Windows and Linux need a working
+port 47823, select **Options → Use existing USB helper**. Windows and Linux need a working
 local `iproxy` setup or manual forwarding. The app won't install drivers, change
 permissions on its own, or listen on your network.
 
-On Mac, the app shows read-only Accessibility status for its current process.
+On Mac, choose Keyboard, Trackpad or Tablet to see the Accessibility status.
 Choose **Allow Input Control…** to explicitly request permission and open
 System Settings if needed. Enable OpenMobileController (or the Python launcher when
 running from source) in **Privacy & Security → Accessibility**, then return
@@ -210,7 +210,7 @@ For older downloads, use the same instructions with `OpenController` in place of
 
 - **Windows x64:** Download and run `OpenMobileController-Windows-x64.exe`. No Python
   installation is required. You still need a working USB device setup with
-  `iproxy`; if using an existing local proxy, check **Use existing USB helper**.
+  `iproxy`; if using an existing local proxy, check **Options → Use existing USB helper**.
 - **Linux x64:** Extract `OpenMobileController-Linux-x64.tar.gz` and run
   `./OpenMobileController/OpenMobileController` from the extracted directory. Keep the
   bundled files together. Built on Ubuntu 22.04 for a compatible glibc-based

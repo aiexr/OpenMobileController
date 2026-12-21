@@ -5,7 +5,7 @@ Select **Gamepad** in the iPhone layout menu. The landscape deck has ABXY, a fou
 ## Desktop app
 
 1. Connect the unlocked iPhone by USB, trust your computer if asked, and keep OpenMobileController in the foreground.
-2. Open the [desktop app](../desktop/README.md#desktop-app). It starts `iproxy` if installed. If you already forward local port `47823` to the phone, check **Use existing USB helper**.
+2. Open the [desktop app](../desktop/README.md#desktop-app). It starts `iproxy` if installed. If you already forward local port `47823` to the phone, check **Options → Use existing USB helper**.
 3. Choose **Gamepad**, enter the six-digit code from the phone, and click **Test Input**. Press a button or move a stick to see it on your computer.
 
 Mac supports preview only. Windows uses vJoy device 1. On Linux, click **Stop**, re-enter the code, and click **Enable Gamepad** to play. The Linux package includes `evdev`; live output requires write access to `/dev/uinput`. Preview does not. None of the native packages require a separate Python installation.

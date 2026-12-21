@@ -13,7 +13,7 @@ cannot turn your phone into a controller.
 2. Install the separate USB helper if it isn't already installed:
    `brew install libusbmuxd`. Connect an unlocked phone with a **data cable**,
    trust your computer if prompted, and keep OpenMobileController in the foreground.
-   The desktop app starts the local helper when you test; leave **Use existing
+   The desktop app starts the local helper when you test; leave **Options → Use existing
    USB helper** off unless you started your own helper.
 3. Choose **Keyboard** on the desktop and **4K** on the phone for a first test,
    even with an older iPhone build. Enter the phone's six-digit code and choose
@@ -34,7 +34,7 @@ selection before changing permissions. Accessibility will not fix pairing.
 | Mac native USB preview built from `85f71be` + older iPhone build | Select the matching mode manually. For the first test, use **Keyboard + 4K**. |
 | Desktop and iPhone builds that both include Follow iPhone | Select **Follow iPhone → Test Input**. Change layouts on the phone, then choose **Test Input** again to reuse the masked code. Follow iPhone never enables live output. |
 | Earlier Windows x64 EXE / Linux x64 GUI tarball | Start with explicit **Keyboard + 4K**, with a working local USB helper. These older downloads do not include Follow iPhone. [Host setup and other modes](../desktop/README.md#desktop-app). |
-| New desktop companion, no phone | Click **Try without a phone**. It previews a sample Keyboard input, then a Trackpad reconnect, without opening USB or sending input to another app. |
+| New desktop companion, no phone | Click **Options → Try without a phone**. It previews a sample Keyboard input, then a Trackpad reconnect, without opening USB or sending input to another app. |
 
 The matching native Windows/Linux builds and public iPhone distribution are
 not established by this preview. Native window startup and physical USB were
