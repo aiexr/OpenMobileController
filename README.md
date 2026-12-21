@@ -11,6 +11,8 @@ Use your iPhone or iPad as a wired controller for rhythm games, or as a MIDI key
 - **iPhone or iPad (iOS 16+)** — [Open in TestFlight](https://testflight.apple.com/join/wZzAumdm) or [build the app in Xcode](ios/README.md#build).
 - **Mac, Windows or Linux** — [Download the desktop app](https://github.com/aiexr/OpenMobileController/releases) and [install the USB helper](desktop/README.md#desktop-app). Older downloads still use the name **OpenController**.
 
+A full **Android input client** is planned. The [developer preview](android/README.md) only supports four keys (D, F, J, K). You’ll need to build it from source and enable USB debugging.
+
 ## Playing a game
 
 1. Open both apps and plug your phone into your computer. Tap **Trust** if asked.
@@ -33,7 +35,7 @@ Select an instrument in the Channel Rack and play it from **Piano**. Tap **− O
 
 For **Drums**, tap **4 × 4** to change the number of rows and columns. If you’re using FPC, [map the pads](desktop/README.md#midi-in-fl-studio) starting at the bottom left.
 
-[More controls](docs/output-modes.md) · [Android preview](android/README.md) · [Handbook](docs/index.md)
+[More controls](docs/output-modes.md) · [Handbook](docs/index.md)
 
 ## License
 
