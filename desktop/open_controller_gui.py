@@ -834,7 +834,8 @@ def main() -> int:
         permission_button.grid(row=0, column=1, padx=(8, 0))
 
     last_label = ttk.Label(frame, textvariable=last, wraplength=400)
-    last_label.grid(sticky="w", pady=(12, 0))
+    # Both can reappear together after Stop or a completed demo.
+    last_label.grid(row=7, column=0, sticky="w", pady=(12, 0))
     last_label.grid_remove()
 
     def show_input(value: str) -> None:
@@ -848,7 +849,7 @@ def main() -> int:
 
     show_options = False
     options = ttk.Frame(frame)
-    options.grid(sticky="ew", pady=(14, 0))
+    options.grid(row=8, column=0, sticky="ew", pady=(14, 0))
     options.grid_remove()
     options.columnconfigure(0, weight=1)
     advanced = ttk.Checkbutton(options, text="Use existing USB helper", variable=manual, command=reset_status)
