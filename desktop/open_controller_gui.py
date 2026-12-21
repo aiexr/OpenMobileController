@@ -13,6 +13,7 @@ import sys
 from threading import Event, Lock
 import time
 
+import air_bar
 import open_controller_gamepad as gamepad
 from rhythm_profile import Profile, edit_profile
 from open_controller import (
@@ -24,7 +25,7 @@ from open_controller import (
 )
 
 
-PHONE_MODE_LABELS = {"midi": "MIDI", "keyboard": "Keyboard", "trackpad": "Trackpad", "tablet": "Tablet", "gamepad": "Gamepad"}
+PHONE_MODE_LABELS = {"slider": "Air Bar", "midi": "MIDI", "keyboard": "Keyboard", "trackpad": "Trackpad", "tablet": "Tablet", "gamepad": "Gamepad"}
 AUTO_REPLIES = {f"OK {mode}".encode("ascii"): mode for mode in PHONE_MODE_LABELS}
 
 
@@ -65,8 +66,9 @@ def session_status_after(session: DesktopSession, error: Exception | None) -> st
         if session.mode == "auto":
             return "Could not read the phone’s mode. Check the code and unlock the iPhone. With an older iPhone app, choose the mode manually."
         mode = {
-            "keyboard": "a button layout", "midi": "MIDI or a button layout", "gamepad": "Gamepad",
-            "trackpad": "Trackpad", "tablet": "Tablet",
+            "keyboard": "a button layout", "midi": "MIDI or a button layout",
+            "gamepad": "Gamepad or Controller output in IIDX or SDVX",
+            "trackpad": "Trackpad", "tablet": "Tablet", "slider": "Air Bar → Slider I/O",
         }[session.mode]
         if session.mode in ("trackpad", "tablet"):
             mode += " (Trackpad and Tablet must match on both devices)"
@@ -172,7 +174,7 @@ class DesktopSession:
         keyboard_test: bool = False,
         profile: Profile | None = None,
     ):
-        if mode not in ("auto", "keyboard", "trackpad", "tablet", "midi", "gamepad"):
+        if mode != "auto" and mode not in PHONE_MODE_LABELS:
             raise ValueError("Unsupported output mode.")
         if keyboard_test and (mode != "auto" or live):
             raise ValueError("The compatibility test is preview only.")
@@ -182,8 +184,10 @@ class DesktopSession:
         self.keyboard_test = keyboard_test
         if mode == "auto" and live:
             raise ValueError("Choose a specific mode before enabling live input.")
-        if mode == "gamepad" and live and platform.system() != "Linux":
-            raise ValueError("Live Gamepad output is available on Linux only. Use Test Input to preview.")
+        if mode == "gamepad" and live and platform.system() not in ("Linux", "Windows"):
+            raise ValueError("Live Gamepad needs Windows or Linux. Use Test Input to preview.")
+        if mode == "slider" and live and platform.system() != "Windows":
+            raise ValueError("Live Air Bar needs Windows.")
         if mode == "midi":
             validate_midi_settings(*midi_settings)
         self.mode = mode
@@ -198,6 +202,7 @@ class DesktopSession:
         self._socket: socket.socket | None = None
         self._last: tuple[str, bool] | None = None
         self._pointer: str | None = None
+        self._slider: str | None = None
         self._gamepad: gamepad.Event | None = None
         self.detected_mode: str | None = None
 
@@ -248,7 +253,9 @@ class DesktopSession:
                 if not self.cancel.is_set():
                     self._pointer = self._pointer_status(op, x, y)
 
-        if mode in ("keyboard", "midi"):
+        if mode == "slider":
+            self._read_slider(reader)
+        elif mode in ("keyboard", "midi"):
             read_keyboard_frames(reader.read, preview_key, instrument=mode == "midi")
         elif mode in ("trackpad", "tablet"):
             read_pointer_frames(reader.read, mode, preview_pointer)
@@ -256,8 +263,24 @@ class DesktopSession:
             with self._gamepad_output() as preview_gamepad:
                 gamepad.read_gamepad_frames(reader.read, preview_gamepad)
 
+    def _read_slider(self, reader: gamepad.Lines) -> None:
+        if self.cancel.is_set():
+            raise Cancelled
+        with air_bar.windows_slider() if self.live else nullcontext(None) as output:
+            def receive(cells: int, beams: int) -> None:
+                with self._lock:
+                    if self.cancel.is_set():
+                        raise Cancelled
+                    if output is not None:
+                        output(cells, beams)
+                    self._slider = f"Air Bar: {cells.bit_count()} cells, air {beams.bit_count()}/6"
+
+            air_bar.read_frames(reader.read, receive)
+
     def last_input_status(self) -> str | None:
         with self._lock:
+            if self._slider is not None:
+                return self._slider
             edge, pointer, event = self._last, self._pointer, self._gamepad
         if event is not None:
             kind = "Live Gamepad" if self.live else "Gamepad preview"
@@ -286,11 +309,11 @@ class DesktopSession:
 
     @contextmanager
     def _gamepad_output(self):
-        # The phone accepted the code even if opening uinput subsequently fails.
+        # The phone accepted the code even if attaching the virtual controller fails.
         self.paired.set()
         if self.cancel.is_set():
             raise Cancelled
-        with gamepad.linux_gamepad() if self.live else nullcontext(None) as emit:
+        with gamepad.live_gamepad() if self.live else nullcontext(None) as emit:
             def receive(event: gamepad.Event) -> None:
                 # Shutdown wakes recv, but a complete frame may already be buffered.
                 with self._lock:
@@ -326,6 +349,15 @@ class DesktopSession:
                 self.usb_connected.set()
                 if self.mode == "auto":
                     self._run_auto_preview(conn, token)
+                    return
+                if self.mode == "slider":
+                    reader = gamepad.Lines(conn, interrupted=self.cancel.is_set)
+                    conn.settimeout(PAIR_TIMEOUT)
+                    conn.sendall(f"OCS {token}\n".encode("ascii"))
+                    if reader.read(PAIR_TIMEOUT) != b"OK":
+                        raise ProtocolError("Select Air Bar and Slider I/O on the phone.")
+                    self.paired.set()
+                    self._read_slider(reader)
                     return
                 if self.mode == "gamepad":
                     gamepad.run_gamepad_session(conn, token, self._gamepad_output)
@@ -446,6 +478,8 @@ def main() -> int:
         modes["Tablet"] = "tablet"
         modes["MIDI"] = "midi"
     modes["Gamepad"] = "gamepad"
+    if host == "Windows":
+        modes["Air Bar"] = "slider"
     mode = tk.StringVar(value="Follow iPhone")
     midi_values = tuple(tk.StringVar(value=str(value)) for value in DEFAULT_MIDI_SETTINGS) if "MIDI" in modes else ()
     port_label = tk.StringVar()
@@ -586,7 +620,7 @@ def main() -> int:
         if not session or session.mode != "auto" or not session.paired.is_set():
             return None
         label = PHONE_MODE_LABELS[session.detected_mode]
-        if label not in modes or (label == "Gamepad" and host != "Linux"):
+        if label not in modes or (label == "Gamepad" and host not in ("Windows", "Linux")):
             return None
         return label
 
@@ -661,7 +695,8 @@ def main() -> int:
                     "tablet": "Tablet on. Touch to point and draw.",
                     "midi": (f"Live MIDI on. Sending to {session.midi_port[1]}." if session.midi_port
                              else "Live MIDI on. Enable OpenController MIDI in your DAW."),
-                    "gamepad": "Gamepad connected. Live Linux output selected.",
+                    "gamepad": "Gamepad connected. Live controller output enabled.",
+                    "slider": "Air Bar connected. Slider and air input enabled.",
                 }
                 if session.live:
                     status.set(ready[session.mode])
@@ -671,7 +706,8 @@ def main() -> int:
                         requirement = {
                             "MIDI": "Live MIDI needs macOS or Windows.",
                             "Tablet": "Live Tablet needs macOS or Windows.",
-                            "Gamepad": "Live Gamepad needs Linux.",
+                            "Gamepad": "Live Gamepad needs Windows or Linux.",
+                            "Air Bar": "Live Air Bar needs Windows.",
                         }.get(label, "Live output isn't available on this computer.")
                         status.set(f"{label} detected. Preview only. {requirement}")
                     elif session.keyboard_test and not input_status:
@@ -807,7 +843,7 @@ def main() -> int:
         is_midi = chosen == "MIDI"
         is_gamepad = chosen == "Gamepad"
         is_auto = chosen == "Follow iPhone"
-        preview_only = is_auto or (is_gamepad and host != "Linux")
+        preview_only = is_auto or (is_gamepad and host not in ("Windows", "Linux"))
         test_button.configure(text="Preview MIDI" if is_midi else "Test Input")
         play_button.configure(text="Preview only" if preview_only else f"Enable {chosen}")
         play_button.state(["disabled" if preview_only else "!disabled"])
@@ -816,7 +852,10 @@ def main() -> int:
             "Keyboard": (f"4K · {profile.name}: {' / '.join(profile.keys)}\n"
                          "Select 4K on the phone. Only D, F, J and K are remapped; other keys are ignored."
                          if profile else "On the phone, choose a pad or arcade layout."),
+            "Air Bar": "Choose Air Bar → Output → Slider I/O on the phone. Close other slider senders before enabling the Brokenithm input buffer.",
             "Gamepad": (
+                "Use Gamepad or choose Controller output in SDVX or IIDX. Enable Gamepad needs vJoy device 1 with X, Y and at least 7 buttons."
+                if host == "Windows" else
                 "Experimental. Select Gamepad on the phone. Preview only on this computer; use Test Input."
                 if preview_only else
                 "Experimental. Select Gamepad on the phone. Test Input previews only. Enable Gamepad needs evdev and /dev/uinput access."

@@ -227,8 +227,11 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False, use_midi=Fa
         gamepad.incoming.put(b"B A 1\nB A")
         root.until(lambda: root.has("Gamepad preview: A button pressed"))
         if host != "Linux":
-            assert root.has("Live Gamepad needs Linux.")
-            assert setup.disabled and not setup.visible
+            if host == "Windows":
+                assert setup.visible and setup.text == "Set up Gamepad"
+            else:
+                assert root.has("Live Gamepad needs Windows or Linux.")
+                assert setup.disabled and not setup.visible
             stop.click()
             root.until(lambda: not test.disabled)
             test.click()

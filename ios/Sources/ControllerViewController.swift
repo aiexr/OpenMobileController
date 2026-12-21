@@ -4,12 +4,13 @@ final class ControllerViewController: UIViewController {
     private let transport = ControllerTransport()
     private let surface = PadSurface()
     private let pointer = PointerSurface(frame: .zero)
+    private let air = AirBar(frame: .zero)
     private let midi = MIDISurface(frame: .zero)
     private let gamepad = GamepadSurface(frame: .zero)
     private let connectionButton = UIButton(type: .system)
     private let codeButton = UIButton(type: .system)
     private let picker = UIButton(type: .system)
-    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet", "Gamepad", "MIDI"]
+    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet", "Gamepad", "MIDI", "Air Bar"]
     private var selectedLayout = 0
     private let slideButton = UIButton(type: .system)
     private let showHeader = UIButton(type: .system)
@@ -121,6 +122,8 @@ final class ControllerViewController: UIViewController {
         view.addSubview(gamepad)
         midi.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(midi)
+        air.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(air)
         view.addSubview(showHeader)
 
         let safe = view.safeAreaLayoutGuide
@@ -148,6 +151,10 @@ final class ControllerViewController: UIViewController {
             pointer.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
             pointer.topAnchor.constraint(equalTo: surface.topAnchor),
             pointer.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
+            air.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            air.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            air.topAnchor.constraint(equalTo: surface.topAnchor),
+            air.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
             midi.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
             midi.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
             midi.topAnchor.constraint(equalTo: surface.topAnchor),
@@ -158,6 +165,12 @@ final class ControllerViewController: UIViewController {
             gamepad.bottomAnchor.constraint(equalTo: surface.bottomAnchor)
         ])
 
+        surface.onController = { [weak self] frame in self?.transport.gamepadFrame(frame) }
+        air.onSlider = { [weak self] state in self?.transport.slider(state) }
+        air.onTap = { [weak self] in self?.requestTapFeedback() }
+        air.onKey = { [weak self] key, down in
+            if down { self?.transport.down(key) } else { self?.transport.up(key) }
+        }
         surface.onTap = { [weak self] in self?.requestTapFeedback() }
         surface.onDown = { [weak self] key in self?.transport.down(key) }
         surface.onUp = { [weak self] key in self?.transport.up(key) }
@@ -190,11 +203,12 @@ final class ControllerViewController: UIViewController {
         transport.onStatus = { [weak self] message, connected in
             guard let self else { return }
             self.pointer.connected = connected
-            self.gamepad.connected = connected && self.transport.mode == .gamepad
+            self.gamepad.connected = connected && self.selectedLayout == 7
             self.updateConnectionMenu(message, connected: connected)
             if connected != self.wasConnected {
                 self.wasConnected = connected
                 // Do not carry pads pressed before pairing across the handshake.
+                self.air.clear(emit: false)
                 self.midi.clear()
                 self.surface.clear(emit: false)
                 self.pointer.clear(emit: false)
@@ -277,13 +291,13 @@ final class ControllerViewController: UIViewController {
             let mode = transport.mode == .trackpad ? "Trackpad" : "Tablet"
             let systems = transport.mode == .trackpad ? "Mac, Windows or Linux" : "Mac or Windows"
             desktop = "In OpenController on \(systems), choose \(mode), enter the code, then click Test Input. For live input, click Stop, re-enter the code, then click Enable \(mode). The app uses iproxy for USB forwarding."
+        case .slider:
+            desktop = "On Windows choose Air Bar and enter the code. Enable Air Bar sends slider and air input to a compatible Brokenithm reader."
         case .midi:
             desktop = "Choose MIDI on Mac or Windows and enter the code. On Windows, select your MIDI output. Click Enable MIDI, then enable the same input in FL Studio. On Mac the input is OpenController MIDI."
         case .gamepad:
             desktop = """
-            In OpenController on your computer, choose Gamepad, enter the code below, then click Test Input. If the USB helper is missing, install iproxy on your computer.
-
-            Mac and Windows support preview only. On Linux, click Stop, re-enter the code, then click Enable Gamepad. This requires write access to /dev/uinput.
+            Choose Gamepad in the desktop app and enter the code. Click Enable Gamepad to play. Windows needs vJoy device 1. Linux needs /dev/uinput access. Mac supports preview only.
             """
         }
         let message = "Unlock your device, plug it in by USB, and tap Trust if asked.\n\n\(desktop)\n\nPairing code: \(transport.code)"
@@ -301,7 +315,8 @@ final class ControllerViewController: UIViewController {
     private func setHeaderCollapsed(_ collapsed: Bool) {
         guard collapsed != isHeaderCollapsed else { return }
         isHeaderCollapsed = collapsed
-        surface.clear(emit: false)
+        air.clear(emit: false)
+        surface.clear(emit: transport.mode == .gamepad)
         pointer.clear(emit: false)
         midi.clear()
         gamepad.clear(emit: true)
@@ -368,6 +383,7 @@ final class ControllerViewController: UIViewController {
     private func stopInput() {
         invalidateTapFeedback()
         transport.stop()
+        air.clear(emit: false)
         surface.clear(emit: false)
         pointer.clear(emit: false)
         midi.clear()
@@ -381,6 +397,24 @@ final class ControllerViewController: UIViewController {
         var actions: [UIMenuElement] = layouts.enumerated().map { index, name in
             UIAction(title: name, state: index == selectedLayout ? .on : .off) { [weak self] _ in
                 self?.applyLayout(index: index)
+            }
+        }
+        if let layout = RhythmLayout(rawValue: layouts[selectedLayout]) {
+            if !controllerOutput(layout) {
+                actions.insert(UIAction(title: "Edit bindings…", image: UIImage(systemName: "keyboard")) { [weak self] _ in
+                    self?.editBindings(layout)
+                }, at: 0)
+            }
+            if layout.hasController || layout == .air {
+                let enabled = controllerOutput(layout)
+                let options = ["Keyboard", layout == .air ? "Slider I/O" : "Controller"].enumerated().map { index, name in
+                    UIAction(title: name, state: enabled == (index == 1) ? .on : .off) { [weak self] _ in
+                        guard let self else { return }
+                        UserDefaults.standard.set(index == 1, forKey: layout.outputPreference)
+                        self.applyLayout(index: self.selectedLayout)
+                    }
+                }
+                actions.insert(UIMenu(title: "Output: " + options[enabled ? 1 : 0].title, children: options), at: 0)
             }
         }
         actions.append(makeHapticMenu())
@@ -417,10 +451,12 @@ final class ControllerViewController: UIViewController {
             }]
         }
         if selectedLayout == 4 {
-            let lever = UserDefaults.standard.bool(forKey: "sdvxLaserLever")
-            let modes = ["Swipe", "Lever"].enumerated().map { index, name in
+            let analog = controllerOutput(.sdvx)
+            let modeKey = analog ? "sdvxAnalogTurn" : "sdvxLaserLever"
+            let lever = UserDefaults.standard.bool(forKey: modeKey)
+            let modes = ["Swipe", analog ? "Turn" : "Lever"].enumerated().map { index, name in
                 UIAction(title: name, state: (index == 1) == lever ? .on : .off) { [weak self] _ in
-                    UserDefaults.standard.set(index == 1, forKey: "sdvxLaserLever")
+                    UserDefaults.standard.set(index == 1, forKey: modeKey)
                     self?.applyLayout(index: 4)
                 }
             }
@@ -509,12 +545,37 @@ final class ControllerViewController: UIViewController {
         setSliding(enabled)
     }
 
+    private func controllerOutput(_ layout: RhythmLayout) -> Bool {
+        (layout.hasController || layout == .air) && UserDefaults.standard.bool(forKey: layout.outputPreference)
+    }
+
+    private func bindings(_ layout: RhythmLayout) -> RhythmBindings {
+        RhythmBindings(layout, saved: UserDefaults.standard.stringArray(forKey: layout.bindingPreference))
+    }
+
+    private func editBindings(_ layout: RhythmLayout) {
+        surface.clear(emit: true)
+        air.clear(emit: true)
+        let editor = BindingEditor(bindings(layout)) { [weak self] edited in
+            guard let self else { return }
+            UserDefaults.standard.set(edited.keys, forKey: layout.bindingPreference)
+            self.applyLayout(index: self.selectedLayout)
+        }
+        let navigation = UINavigationController(rootViewController: editor)
+        navigation.modalPresentationStyle = .formSheet
+        present(navigation, animated: true)
+    }
+
     private func applyLayout(index: Int) {
         if selectedLayout != index { invalidateTapFeedback() }
         selectedLayout = index
         updateLayoutMenu()
+        let rhythm = RhythmLayout(rawValue: layouts[index])
+        let controller = rhythm.map(controllerOutput) ?? false
         let mode: PointerMode
         switch index {
+        case 3, 4: mode = controller ? .gamepad : .keyboard
+        case 9: mode = controller ? .slider : .keyboard
         case 5: mode = .trackpad
         case 6: mode = .tablet
         case 7: mode = .gamepad
@@ -522,23 +583,33 @@ final class ControllerViewController: UIViewController {
         default: mode = .keyboard
         }
         let isPointer = mode == .trackpad || mode == .tablet
+        // Layouts may share a transport (e.g. IIDX and the generic gamepad).
+        // Release the old surface before handing that stream to the new one.
+        air.clear(emit: true)
+        if !surface.isHidden { surface.clear(emit: true) }
+        gamepad.clear(emit: true)
         if mode != transport.mode {
-            surface.clear(emit: false)
             midi.clear()
-            gamepad.clear(emit: false)
             let pointerMode: PointerMode = isPointer ? mode : .keyboard
             if pointer.mode != pointerMode { pointer.mode = pointerMode }
             transport.selectMode(mode)
         }
         pointer.isHidden = !isPointer
         midi.isHidden = mode != .midi
-        gamepad.isHidden = mode != .gamepad
-        surface.isHidden = mode != .keyboard
-        slideButton.isHidden = mode != .keyboard
-        guard mode == .keyboard else { return }
+        gamepad.isHidden = index != 7
+        gamepad.connected = transport.connected && index == 7
+        air.isHidden = rhythm != .air
+        surface.isHidden = rhythm == nil || rhythm == .air
+        slideButton.isHidden = surface.isHidden
+        guard let rhythm else { return }
+        let profile = bindings(rhythm)
+        if rhythm == .air {
+            air.configure(keys: profile.keys, native: controller)
+            return
+        }
         setSliding(UserDefaults.standard.bool(forKey: slidePreferenceKey(index)))
         if index == 2 {
-            surface.setKeys(TaikoGeometry.keys, taiko: true)
+            surface.setKeys(profile.keys, taiko: true)
             return
         }
         if index == 3 || index == 4 {
@@ -546,13 +617,13 @@ final class ControllerViewController: UIViewController {
             let right = UserDefaults.standard.bool(forKey: "iidxScratchRight")
             let arcade = ArcadeGeometry(bounds: .zero, preset: preset, scratchRight: right)
             surface.setKeys(arcade.keys, preset: preset, scratchRight: right,
-                            laserLever: UserDefaults.standard.bool(forKey: "sdvxLaserLever"),
+                            mapping: profile.mapping, analog: controller,
+                            analogTurn: UserDefaults.standard.bool(forKey: "sdvxAnalogTurn"),
+                            laserLever: !controller && UserDefaults.standard.bool(forKey: "sdvxLaserLever"),
                             laserSensitivity: laserSensitivity)
             return
         }
-        let keys = index == 1 ? ["KeyS", "KeyD", "KeyF", "Space", "KeyJ", "KeyK", "KeyL"] :
-            ["KeyD", "KeyF", "KeyJ", "KeyK"]
-        surface.setKeys(keys)
+        surface.setKeys(profile.keys)
     }
 }
 
@@ -562,6 +633,12 @@ private final class PadSurface: UIView {
     var onUp: ((String) -> Void)?
     var onReset: (() -> Void)?
 
+    var onController: ((GamepadFrame) -> Void)?
+    private var axes = EncoderAxes()
+    private let buttons: [GamepadButton] = [.a, .b, .x, .y, .lb, .rb, .lt]
+    private var analog = false
+    private var analogTurn = false
+    private var mapping: [String: String] = [:]
     private var keys: [String] = []
     private var padViews: [UILabel] = []
     private var isTaiko = false
@@ -627,9 +704,13 @@ private final class PadSurface: UIView {
     required init?(coder: NSCoder) { fatalError("Storyboard initialization is not supported") }
 
     func setKeys(_ keys: [String], taiko: Bool = false, preset: ArcadeGeometry.Preset? = nil, scratchRight: Bool = false,
+                 mapping: [String: String] = [:], analog: Bool = false, analogTurn: Bool = false,
                  laserLever: Bool = false, laserSensitivity: CGFloat = 1) {
-        clear(emit: true)
-        self.keys = keys
+        clear(emit: false)
+        self.analog = analog
+        self.analogTurn = analogTurn
+        self.mapping = mapping
+        self.keys = keys.map { mapping[$0] ?? $0 }
         isTaiko = taiko
         arcadePreset = preset
         self.scratchRight = scratchRight
@@ -639,11 +720,13 @@ private final class PadSurface: UIView {
         scratchCaption = nil
         scratchAngle = 0
         dialViews.forEach { $0.removeFromSuperview() }
-        dialViews = (arcade?.dials ?? []).map { dial in
+        dialViews = (arcade?.dials ?? []).enumerated().map { index, dial in
             let label = UILabel()
             let marker = preset == .sdvx && laserLever ? " ⇆" : ""
             let name = dial.label + marker
-            label.text = "\n\n" + name + "\n" + String(dial.counterclockwise.suffix(1)) + "  /  " + String(dial.clockwise.suffix(1))
+            let pair = [dial.counterclockwise, dial.clockwise].map { RhythmBindings.label(mapping[$0] ?? $0) }
+            let captionText = analog ? (index == 0 ? "Axis X" : "Axis Y") : pair.joined(separator: " / ")
+            label.text = "\n\n" + name + "\n" + captionText
             label.numberOfLines = 4
             label.textAlignment = .center
             label.font = .monospacedSystemFont(ofSize: 14, weight: .semibold)
@@ -670,7 +753,7 @@ private final class PadSurface: UIView {
             label.addSubview(knob)
             if preset == .iidx {
                 let caption = UILabel()
-                caption.text = "SCRATCH · Q / E"
+                caption.text = "SCRATCH · " + captionText
                 caption.textColor = .white
                 caption.textAlignment = .center
                 caption.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
@@ -691,9 +774,9 @@ private final class PadSurface: UIView {
             return shape
         } : []
         padViews.forEach { $0.removeFromSuperview() }
-        padViews = keys.map { key in
+        padViews = self.keys.enumerated().map { lane, key in
             let label = UILabel()
-            label.text = key == "Space" ? "Space" : String(key.suffix(1))
+            label.text = analog ? buttons[lane].rawValue : RhythmBindings.label(key)
             label.textAlignment = .center
             label.font = .monospacedSystemFont(ofSize: 24, weight: .semibold)
             label.textColor = .white
@@ -805,7 +888,7 @@ private final class PadSurface: UIView {
             padViews[lane].textColor = dark && !pressed ? .white : .black
             return
         }
-        let isCenter = keys[lane] == "Space"
+        let isCenter = keys.count == 7 && lane == 3
         padViews[lane].backgroundColor = pressed ?
             UIColor(red: 0.46, green: 0.88, blue: 0.76, alpha: 1) :
             isCenter ? UIColor(red: 0.19, green: 0.27, blue: 0.34, alpha: 1) :
@@ -814,6 +897,16 @@ private final class PadSurface: UIView {
     }
 
     func clear(emit: Bool) {
+        if analog {
+            let held = keys.indices.filter { ownership.isHeld($0) }
+            let moved = axes.position != .zero
+            axes = EncoderAxes()
+            ownership.clear()
+            if emit {
+                for lane in held { onController?(.button(buttons[lane], false)) }
+                if moved { onController?(.stick(.left, .zero)) }
+            }
+        }
         samples.removeAll(keepingCapacity: true)
         ownership.clear()
         dialTouches.removeAll(keepingCapacity: true)
@@ -835,10 +928,10 @@ private final class PadSurface: UIView {
             switch event {
             case .down(let lane):
                 refresh(lane)
-                onDown?(keys[lane])
+                if analog { onController?(.button(buttons[lane], true)) } else { onDown?(keys[lane]) }
             case .up(let lane):
                 refresh(lane)
-                onUp?(keys[lane])
+                if analog { onController?(.button(buttons[lane], false)) } else { onUp?(keys[lane]) }
             }
         }
     }
@@ -882,6 +975,25 @@ private final class PadSurface: UIView {
             if var input = dialTouches[touch], let dial = arcade?.dials[input.index] {
                 guard sample.timestamp > input.lastTimestamp else { continue }
                 input.lastTimestamp = sample.timestamp
+                if analog {
+                    let delta: CGFloat
+                    if arcadePreset == .sdvx && !analogTurn {
+                        delta = (point.x - input.lastX) / max(1, dial.frame.width * 2)
+                    } else {
+                        let previous = input.rotary.travel
+                        _ = input.rotary.update(angle: dial.angle(at: point))
+                        delta = (input.rotary.travel - previous) / (2 * .pi)
+                    }
+                    input.lastX = point.x
+                    dialTouches[touch] = input
+                    let gain = arcadePreset == .sdvx ? laserSensitivity : 1
+                    if let value = axes.turn(input.index, by: delta * gain) {
+                        let angle = CGFloat(value[input.index]) * .pi / 32767
+                        knobFaces[input.index].transform = CGAffineTransform(rotationAngle: angle)
+                        onController?(.stick(.left, value))
+                    }
+                    continue
+                }
                 let steps: Int
                 if arcadePreset == .sdvx {
                     if laserLever {
@@ -1003,7 +1115,8 @@ private final class PadSurface: UIView {
         }
     }
 
-    private func enqueuePulses(_ key: String, count: Int, dial: Int) {
+    private func enqueuePulses(_ original: String, count: Int, dial: Int) {
+        let key = mapping[original] ?? original
         if arcadePreset == .iidx, let previous = pulseQueues[dial]?.direction, previous != key {
             let generation = pulseGeneration
             stopPulses(dial: dial)

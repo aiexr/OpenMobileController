@@ -6,6 +6,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/opencontroller-wire.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
 swiftc -module-cache-path "$work/modules" \
+  "$root/ios/Sources/AirBar.swift" \
   "$root/ios/Sources/MIDIGeometry.swift" \
   "$root/ios/Sources/PointerGeometry.swift" \
   "$root/ios/Tests/PreviewModeWire.swift" -o "$work/wire"

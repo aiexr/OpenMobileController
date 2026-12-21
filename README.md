@@ -14,10 +14,14 @@ Use your iPhone or iPad as a wired controller for rhythm games, or as a MIDI key
 ## Playing a game
 
 1. Open both apps and plug your phone into your computer. Tap **Trust** if asked.
-2. On your phone, choose **4K**, **7K**, **Taiko**, **IIDX** or **SDVX**.
+2. Pick a layout on your phone. The one above is **4K**.
 3. Choose **Keyboard** on your computer, enter the code from your phone and click **Enable Keyboard**. Switch back to your game.
 
-For 4K, set the lanes in your game to **D F J K**, from left to right.
+The four lanes start out as **D F J K**. In iOS build 12, open the layout menu and tap **Edit bindings** to change them. Each layout remembers its own keys.
+
+For **Air Bar**, slide across the 16 lanes and swipe up for air. Hold your finger there to sustain it, then swipe down to land.
+
+For analog [SDVX lasers or IIDX scratch](docs/gamepad.md#arcade-layouts), choose **Output → Controller** on your phone and **Gamepad** on your computer. This needs the current desktop source on Windows or Linux.
 
 ## Playing in FL Studio
 

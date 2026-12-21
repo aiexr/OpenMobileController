@@ -18,6 +18,7 @@ enum PreviewModeWire {
             ("tablet", .tablet, tablet),
             ("gamepad", .gamepad, gamepad),
             ("midi", .midi, midi),
+            ("slider", .slider, SliderState(cells: 0x80000001, beams: 7).wire),
         ]
         var streams: [[String: String]] = []
         for (name, mode, frames) in cases {

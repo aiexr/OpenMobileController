@@ -99,12 +99,12 @@ class GamepadTests(TestCase):
                         self.assertEqual(session.last_input_status(), f"Gamepad preview: {expected}")
 
     def test_gui_rejects_unsupported_live_before_usb(self):
-        for host in ("Darwin", "Windows"):
+        for host in ("Darwin", "Other"):
             with (
                 self.subTest(host=host),
                 mock.patch.object(gui.platform, "system", return_value=host),
                 mock.patch.object(gui, "usb_route", side_effect=AssertionError("started USB")),
-                self.assertRaisesRegex(ValueError, "Linux only"),
+                self.assertRaisesRegex(ValueError, "Windows or Linux"),
             ):
                 gui.DesktopSession(live=True, manual=False, mode="gamepad").run("012345")
 
@@ -328,10 +328,10 @@ class GamepadTests(TestCase):
         self.device.close.assert_called_once_with()
 
     def test_unsupported_hosts_only_preview(self):
-        for system in ("Darwin", "Windows"):
+        for system in ("Darwin", "Other"):
             with self.subTest(system=system), mock.patch.object(gamepad.platform, "system", return_value=system):
                 with mock.patch.object(gamepad.socket, "create_connection") as connect:
                     self.assertEqual(gamepad.main(["--emit-gamepad"]), 1)
                 connect.assert_not_called()
                 self.assertEqual(self.run_mock(fake_connection(b"OK\nR\n")), 0)
-        self.assertIn("Linux only", self.stderr.getvalue())
+        self.assertIn("Windows or Linux", self.stderr.getvalue())

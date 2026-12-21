@@ -1,11 +1,14 @@
-"""Preview an OpenController Gamepad session or emit a generic Linux virtual gamepad."""
+"""Preview an OpenController Gamepad session or emit a virtual gamepad on Windows or Linux."""
 from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
+import ctypes
 import getpass
+import os
+from pathlib import Path
 import platform
 import re
 import socket
@@ -165,6 +168,86 @@ def linux_gamepad() -> Iterator[Callable[[Event], None]]:
                 device.close()
 
 
+def _vjoy_api():
+    # Use the installed x64 SDK library only, never a DLL from the current directory.
+    root = Path(os.environ["ProgramFiles"]) / "vJoy" / "x64"
+    try:
+        api = ctypes.CDLL(str(root / "vJoyInterface.dll"))
+    except OSError as exc:
+        raise OSError(f"Gamepad needs vJoy with vJoyInterface.dll in {root}.") from exc
+    uint, number = ctypes.c_uint32, ctypes.c_int32
+    for name, arguments in (
+        ("vJoyEnabled", []), ("GetVJDStatus", [uint]), ("GetVJDButtonNumber", [uint]),
+        ("AcquireVJD", [uint]), ("RelinquishVJD", [uint]), ("ResetVJD", [uint]),
+        ("GetVJDAxisExist", [uint, uint]),
+        ("GetVJDAxisMin", [uint, uint, ctypes.POINTER(number)]),
+        ("GetVJDAxisMax", [uint, uint, ctypes.POINTER(number)]),
+        ("SetBtn", [number, uint, ctypes.c_ubyte]), ("SetAxis", [number, uint, uint]),
+    ):
+        fn = getattr(api, name)
+        fn.argtypes = arguments
+        fn.restype = None if name == "RelinquishVJD" else number
+    return api
+
+
+@contextmanager
+def windows_gamepad() -> Iterator[Callable[[Event], None]]:
+    api = _vjoy_api()
+    device = 1
+    if not api.vJoyEnabled() or api.GetVJDStatus(device) != 1:  # VJD_STAT_FREE
+        raise OSError("Enable vJoy device 1 and close any other application feeding it.")
+    buttons = (*KEY_NAMES, "UP", "DOWN", "LEFT", "RIGHT")
+    count = api.GetVJDButtonNumber(device)
+    if count < 7:
+        raise OSError("Configure vJoy device 1 with at least seven buttons.")
+    axes = {"L": (0x30, 0x31), "R": (0x33, 0x34)}  # HID X, Y, Rx, Ry
+    limits = {}
+    for pair in axes.values():
+        for axis in pair:
+            low, high = ctypes.c_int32(), ctypes.c_int32()
+            if (api.GetVJDAxisExist(device, axis)
+                    and api.GetVJDAxisMin(device, axis, ctypes.byref(low))
+                    and api.GetVJDAxisMax(device, axis, ctypes.byref(high)) and low.value < high.value):
+                limits[axis] = low.value, high.value
+    if not all(axis in limits for axis in axes["L"]):
+        raise OSError("Enable both X and Y on vJoy device 1.")
+
+    def emit(event: Event) -> None:
+        if isinstance(event, Button):
+            button = buttons.index(event.name) + 1
+            if button > count or not api.SetBtn(int(event.pressed), device, button):
+                raise OSError(f"Could not set button {button} on vJoy device 1.")
+        else:
+            for axis, raw in zip(axes[event.side], (event.x, event.y)):
+                if axis not in limits:
+                    raise OSError("Enable Rx and Ry on vJoy device 1 for the right stick.")
+                low, high = limits[axis]
+                value = low + round((raw + AXIS_LIMIT) * (high - low) / (2 * AXIS_LIMIT))
+                if not api.SetAxis(value, device, axis):
+                    raise OSError("Could not move the vJoy axis.")
+
+    if not api.AcquireVJD(device):
+        raise OSError("Could not acquire vJoy device 1.")
+    try:
+        if not api.ResetVJD(device):
+            raise OSError("Could not initialize vJoy device 1.")
+        yield emit
+    finally:
+        try:
+            if not api.ResetVJD(device):
+                raise OSError("Could not reset vJoy device 1.")
+        finally:
+            api.RelinquishVJD(device)
+
+
+def live_gamepad():
+    if platform.system() == "Windows":
+        return windows_gamepad()
+    if platform.system() == "Linux":
+        return linux_gamepad()
+    raise OSError("Live Gamepad needs Windows or Linux.")
+
+
 def run_gamepad_session(
     connection: socket.socket, token: str, output: Callable[[], AbstractContextManager[Callable[[Event], None]]],
     *, idle_timeout: float = 15.0,
@@ -189,7 +272,7 @@ def read_gamepad_frames(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--emit-gamepad", action="store_true", help="Opt in to a live Linux uinput gamepad (default: preview).")
+    parser.add_argument("--emit-gamepad", action="store_true", help="Opt in to vJoy on Windows or uinput on Linux (default: preview).")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Local iproxy port (default: 47823).")
     parser.add_argument("--idle-timeout", type=float, default=15.0, help="Seconds without a complete line (default: 15).")
     args = parser.parse_args(argv)
@@ -197,8 +280,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("port must be between 1 and 65535")
     if not 1 <= args.idle_timeout <= 300:
         parser.error("idle timeout must be between 1 and 300 seconds")
-    if args.emit_gamepad and platform.system() != "Linux":
-        print("OpenController Gamepad: live output is supported on Linux only; omit --emit-gamepad to preview.", file=sys.stderr)
+    if args.emit_gamepad and platform.system() not in ("Linux", "Windows"):
+        print("OpenController Gamepad: live output needs Windows or Linux; omit --emit-gamepad to preview.", file=sys.stderr)
         return 1
 
     try:
@@ -209,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ProtocolError("Pairing code must contain exactly six ASCII digits.")
         with socket.create_connection((LOOPBACK, args.port), timeout=PAIR_TIMEOUT) as connection:
             connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            output = linux_gamepad if args.emit_gamepad else lambda: nullcontext(preview)
+            output = live_gamepad if args.emit_gamepad else lambda: nullcontext(preview)
             run_gamepad_session(connection, token, output, idle_timeout=args.idle_timeout)
     except KeyboardInterrupt:
         return 130

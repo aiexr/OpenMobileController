@@ -15,7 +15,9 @@ If Follow iPhone can't identify the mode, check the code and unlock the phone. I
 
 ## Take your 4K keys with you
 
-The 4K editor is only in the desktop source build. If you downloaded v0.1.1, change the keys in your game instead.
+iOS build 12 saves bindings on the phone for all six rhythm layouts. Open the layout menu and choose **Edit bindings…**. Leave **Use phone keys** selected on the desktop.
+
+The separate desktop 4K profile editor below is only in the source build.
 
 Choose **Keyboard → 4K bindings…** in the desktop app. Name the layout and pick four different keys (A–Z or Space), left to right. **Save as…** writes a small JSON file with just the name, format and four keys. On another computer, use **Load…**, check the lanes, then **Apply**. Neither loading nor applying starts input.
 
@@ -110,8 +112,9 @@ pointer delivery over USB has not been verified on real hardware.
 
 Choose **Gamepad** on both devices, enter the phone code, and press Return
 or **Test Input**. The preview shows the last button, digital trigger or
-stick position without creating a device or sending keys. macOS and Windows
-are preview-only.
+stick position without creating a device or sending keys. macOS supports preview only.
+
+On Windows, configure vJoy device 1, then choose **Enable Gamepad**. See [controller setup](../docs/gamepad.md#arcade-layouts) for the axes and buttons. The separate **Air Bar** output works with a [Brokenithm-compatible reader](../docs/gamepad.md#air-bar).
 
 On Linux, **Stop** the preview, enter the current code and choose **Enable
 Gamepad** for a temporary generic virtual controller. Live output requires
@@ -217,7 +220,7 @@ If CoreMIDI reports `-10833`, retry from Terminal while logged into your Mac. MI
   For live Keyboard, Trackpad or Tablet, use **Allow Input Control…** to grant
   Accessibility access to that copy. MIDI and Test Input do not need it. The
   USB helper is separate.
-- Gamepad is preview-only on macOS and Windows; Linux can opt into live output.
+- Gamepad supports live output on Windows with vJoy and Linux with uinput. Mac supports preview only.
   Windows supports live Keyboard, Trackpad and Tablet. No package installs a
   USB helper or changes permissions. The hosted Windows and Linux builds check
   GUI startup, not physical USB or gameplay.

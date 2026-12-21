@@ -1,6 +1,6 @@
 # iOS controller
 
-OpenController sends button presses from an iPhone or iPad to the desktop companion. Choose a keyboard layout, Trackpad, Tablet, Gamepad or MIDI from the layout menu. The keyboard layouts use these keys:
+OpenController sends button presses from an iPhone or iPad to the desktop companion. Choose a keyboard layout, Trackpad, Tablet, Gamepad or MIDI from the layout menu. The keyboard layouts start with these keys.
 
 | Layout | Keys |
 | --- | --- |
@@ -9,8 +9,13 @@ OpenController sends button presses from an iPhone or iPad to the desktop compan
 | Taiko | Head: F (left), J (right). Rim: D (left), K (right). |
 | IIDX | Seven staggered keys: S D F Space J K L. Scratch: Q/E. |
 | SDVX | BT: D F J K. FX: C/M. Left laser: Q/E. Right laser: U/O. |
+| Air Bar | A S D F G H J K Q W E R T Y U I, with Space for air. |
 
-Fingers stay assigned to the pad where they landed. Taiko uses a bottom-centered half drum: hit the red head or blue rim on either side. The area outside the drum does not send input. Multiple pads can be held together. **Slide: Off** keeps each finger on its first pad until lift. Turn **Slide: On** to hit every pad the finger crosses in order. The app remembers the setting separately for each layout.
+In build 12, open the layout menu and choose **Edit bindings…**. Tap a control, choose A–Z or Space, and tap **Save**. Picking an assigned key swaps the two controls. **Restore defaults** applies to this layout when you save. If you use the desktop 4K profile editor, choose **Use phone keys** first. For IIDX, SDVX and Air Bar, switch **Output** to **Keyboard** to edit the keys.
+
+**Air Bar** always follows your finger across the 16 lanes. Swipe up to leave the ground. Hold to sustain air, lower your finger to land, or lift to release. Other fingers can keep playing the slider. [Slider I/O](../docs/gamepad.md#air-bar) sends both rows and six levels of air to compatible Windows software.
+
+On the other keyboard layouts, fingers stay assigned to the pad where they landed unless you turn on sliding. Taiko uses a bottom-centered half drum: hit the red head or blue rim on either side. The area outside the drum does not send input. Multiple pads can be held together. **Slide: Off** keeps each finger on its first pad until lift. Turn **Slide: On** to hit every pad the finger crosses in order. The app remembers the setting separately for each layout.
 
 ## Build
 
@@ -44,7 +49,7 @@ Tap the left arrow or swipe the top bar left to hide it. Tap **Show controls** o
 3. While **Waiting**, choose **Connect Desktop…** for setup instructions for the current layout. In the [desktop app](../desktop/README.md#desktop-app), enter the six-digit code shown on the phone. If both builds support **Follow iPhone**, click **Test Input** to preview the current mode. After switching modes on the phone, click **Test Input** again to reuse the code.
 4. For live output or older builds, select the matching desktop mode explicitly. The code changes when the app session restarts. Input is sent only once the status shows **Connected**.
 
-[Gamepad](../docs/gamepad.md) supports preview on Mac, Windows, and Linux. On Linux, click **Stop**, re-enter the code, and click **Enable Gamepad** to play. Live output requires write access to `/dev/uinput`.
+[Gamepad](../docs/gamepad.md) supports preview on Mac, Windows, and Linux. For live output choose **Enable Gamepad** on Windows with vJoy or on Linux with access to `/dev/uinput`.
 
 Choose **Disconnect** to release held input and stop listening. The listener stays paused when you leave and return to the app; choose **Connect** to listen again. Changing layouts does not pause listening, but switching desktop modes requires pairing the desktop again.
 
@@ -56,13 +61,17 @@ To run the Taiko geometry checks on a Mac, from this directory:
 out="$(mktemp -d)"
 swiftc Sources/TaikoGeometry.swift Tests/TaikoGeometryTests.swift -o "$out/taiko-tests"
 "$out/taiko-tests"
+swiftc Sources/TaikoGeometry.swift Sources/RhythmBindings.swift Sources/AirBar.swift Tests/RhythmTests.swift -o "$out/rhythm-tests"
+"$out/rhythm-tests"
 ```
 
 ## Arcade controls
 
-For IIDX, use a circular finger motion on the platter and reverse direction to scratch back. Detents send Q or E presses. Fast bursts may exceed the keyboard pulse rate; a short queue favors fresh input and drops the previous direction when you reverse. Bind both directions in your game or emulator. The USB bridge sends keyboard events, not an analog turntable axis. To swap its side without changing the key map, open the layout menu while in IIDX and choose **Turntable: Move Right** or **Turntable: Move Left**.
+For IIDX, use a circular finger motion on the platter and reverse direction to scratch back. In Keyboard mode, detents send Q or E by default. Fast bursts may exceed the keyboard pulse rate; a short queue favors fresh input and drops the previous direction when you reverse. Bind both directions in your game or emulator. To swap its side without changing the key map, open the layout menu while in IIDX and choose **Turntable: Move Right** or **Turntable: Move Left**.
 
-For SDVX, select **Laser mode** from the layout menu. **Swipe** sends relative pulses as you drag horizontally. **Lever** sends repeated pulses while held off center and springs back to center on release. Returning to neutral, reversing direction, or lifting releases the previous direction immediately. **Laser sensitivity** is also saved. The left and right controls work independently of each other and the note pads. There is no Absolute or Assist mode: this build sends key presses, not analog or absolute axes. Bind the keys from the table in the destination game. Compatibility and timing vary by game and host; rotary timing has not been measured on hardware.
+For SDVX, select **Laser mode** from the layout menu. **Swipe** sends relative pulses as you drag horizontally. **Lever** sends repeated pulses while held off center and springs back to center on release. Returning to neutral, reversing direction, or lifting releases the previous direction immediately. **Laser sensitivity** is also saved. The left and right controls work independently of each other and the note pads. These are the keyboard options.
+
+To send analog input instead, choose **Output → Controller** in IIDX or SDVX and connect in [Gamepad](../docs/gamepad.md#arcade-layouts) mode. For SDVX choose **Turn** for circular movement or **Swipe** for horizontal control. Compatibility and timing vary by game and host; rotary timing has not been measured on hardware.
 
 ## Trackpad and Tablet
 

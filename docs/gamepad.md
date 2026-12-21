@@ -8,7 +8,31 @@ Select **Gamepad** in the iPhone layout menu. The landscape deck has ABXY, a fou
 2. Open the [desktop app](../desktop/README.md#desktop-app). It starts `iproxy` if installed. If you already forward local port `47823` to the phone, check **Use existing USB helper**.
 3. Choose **Gamepad**, enter the six-digit code from the phone, and click **Test Input**. Press a button or move a stick to see it on your computer.
 
-Mac and Windows support preview only. On Linux, click **Stop**, re-enter the code, and click **Enable Gamepad** to play. The Linux package includes `evdev`; live output requires write access to `/dev/uinput`. Preview does not. None of the native packages require a separate Python installation.
+Mac supports preview only. Windows uses vJoy device 1. On Linux, click **Stop**, re-enter the code, and click **Enable Gamepad** to play. The Linux package includes `evdev`; live output requires write access to `/dev/uinput`. Preview does not. None of the native packages require a separate Python installation.
+
+## Arcade layouts
+
+In iOS build 12, pick **SDVX** or **IIDX**, open the same menu again and choose **Output → Controller**. In the current desktop source app choose **Gamepad**, enter the code and click **Enable Gamepad**. Switching from Keyboard to Controller requires reconnecting. Switch back to Keyboard for key presses and **Edit bindings…**.
+
+On Windows, configure [vJoy](https://github.com/shauleiz/vJoy) device 1 with X and Y axes and at least seven buttons. The receiver looks for `vJoyInterface.dll` in `%ProgramFiles%\vJoy\x64`. For the full Gamepad layout, enable Rx and Ry and 14 buttons. On Linux, use the uinput setup below.
+
+| Control | Gamepad input |
+| --- | --- |
+| IIDX turntable | Left stick X |
+| IIDX keys 1–7 | A, B, X, Y, LB, RB, LT |
+| SDVX VOL-L and VOL-R | Left stick X and Y |
+| SDVX BT-A through BT-D | A, B, X, Y |
+| SDVX FX-L and FX-R | LB, RB |
+
+Use the game's rotary or analog scratch setting. The axes wrap continuously and keep their position when you lift. For SDVX choose **Laser mode → Swipe** to drag sideways or **Turn** to rotate a knob. OpenController presents a generic controller. Games that require a specific USB device identity may not recognize it.
+
+## Air Bar
+
+Choose **Air Bar** on your phone. Drag across the lanes. Swipe up for air, hold for sustained air and swipe down to land. In **Keyboard** output each column sends a key, and air sends Space by default.
+
+For a compatible Windows slider reader, close other slider senders. Choose **Output → Slider I/O** on the phone, then **Air Bar → Enable Air Bar** on the desktop after entering the code. This uses the [Brokenithm shared input format](https://github.com/tindy2013/Brokenithm-Android-Server/blob/master/src/struct.h). It requires a compatible reader and does not enumerate as a physical USB HID or serial arcade controller. It sends touch on/off for 32 cells and derives six air levels from swipe height. There is no hardware pressure sensing or light feedback.
+
+The USB companion requests `OCS <code>` and expects `OK`. Follow iPhone detects `OK slider`. Each snapshot is `S XXXXXXXX YY`, with eight uppercase hex digits for 32 cells starting at the upper right and two for the six low-to-high air bits. Heartbeats use `P`. Reset (`R`) and disconnect clear player input.
 
 ## Command line (optional)
 
@@ -20,15 +44,15 @@ python3 desktop/open_controller_gamepad.py
 
 Enter the six-digit code shown on the phone. Preview works on Linux, macOS, and Windows with Python 3.10 or newer. It prints only validated button and stick lines and does not create a virtual device. Use `--port` if your local USB forward uses a different port. Switching to a different mode or backgrounding the phone ends the session; run the matching companion again to reconnect. Touches held before pairing are not carried into the new session.
 
-### Live Linux output from the command line
+### Live controller output from the command line
 
 ```sh
 python3 desktop/open_controller_gamepad.py --emit-gamepad
 ```
 
-Only use this option when Python `evdev` is already available and the current process can access `/dev/uinput`. After the phone accepts the pairing code, the companion creates one **OpenController Gamepad** virtual device. It reports generic Linux gamepad controls, not another controller's identity. There is no live backend on Windows or macOS and no keyboard or mouse fallback. The CLI does not install software, change permissions, or elevate itself.
+Windows needs the vJoy setup above. On Linux, install Python `evdev` and ensure the current process can access `/dev/uinput`. After the phone accepts the pairing code, the Linux companion creates one **OpenController Gamepad** virtual device. It reports generic Linux gamepad controls, not another controller's identity. There is no keyboard or mouse fallback. The CLI does not install software, change permissions, or elevate itself.
 
-ABXY map to `BTN_SOUTH/EAST/WEST/NORTH`; shoulders and digital triggers use `BTN_TL/TR/TL2/TR2`; Back and Start use `BTN_SELECT/START`. The left stick is `ABS_X/Y`, the right stick is `ABS_RX/RY`, and the D-pad is `ABS_HAT0X/Y` (`-1`, `0`, `1`; opposite directions on one axis cancel). Both axes of a stick update in the same input report. No stick-click buttons, analog triggers, or force feedback are exposed. See the [Linux gamepad input specification](https://www.kernel.org/doc/html/latest/input/gamepad.html) and [python-evdev uinput documentation](https://python-evdev.readthedocs.io/en/stable/tutorial.html#injecting-input).
+On Linux, ABXY map to `BTN_SOUTH/EAST/WEST/NORTH`; shoulders and digital triggers use `BTN_TL/TR/TL2/TR2`; Back and Start use `BTN_SELECT/START`. The left stick is `ABS_X/Y`, the right stick is `ABS_RX/RY`, and the D-pad is `ABS_HAT0X/Y` (`-1`, `0`, `1`; opposite directions on one axis cancel). Both axes of a stick update in the same input report. No stick-click buttons, analog triggers, or force feedback are exposed. See the [Linux gamepad input specification](https://www.kernel.org/doc/html/latest/input/gamepad.html) and [python-evdev uinput documentation](https://python-evdev.readthedocs.io/en/stable/tutorial.html#injecting-input).
 
 ## OCG wire protocol
 
