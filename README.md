@@ -15,7 +15,7 @@ A full **Android input client** is planned. The [developer preview](android/READ
 
 ## Playing a game
 
-**Playing online?** We haven’t tested Tablet mode in osu! online. None of the input modes have been reviewed or tested with anti-cheat software, so we don’t know whether they’ll trigger it.
+**Playing online?** Tablet mode hasn’t been tested while playing osu! online. None of the input modes have been reviewed or tested with anti-cheat software, so it’s unclear whether they’ll trigger it.
 
 1. Open both apps and plug your phone into your computer. Tap **Trust** if asked.
 2. Pick a layout on your phone. The one above is **4K**.
@@ -41,7 +41,7 @@ For **Drums**, tap **4 × 4** to change the number of rows and columns. If you�
 
 ## Playing osu! with Apple Pencil
 
-We built **Tablet** mode for **Apple Pencil on iPad**. You can use it to aim in osu! on a Mac or Windows PC. A finger works too, including on iPhone.
+**Tablet** mode is designed for **Apple Pencil on iPad**. You can use it to aim in osu! on a Mac or Windows PC. A finger works too, including on iPhone.
 
 Choose **Tablet** on both devices. On your iPad, **Tablet Area** sets how far you move the Pencil. On your computer, **Display Area** sets which part of the screen you can reach. Enter the pairing code and click **Enable Tablet**.
 
