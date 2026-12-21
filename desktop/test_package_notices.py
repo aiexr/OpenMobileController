@@ -6,10 +6,18 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 import build_portable
-from package_notices import ROOT, NOTICES, copy_notices
+from package_notices import ROOT, NOTICES, copy_notices, linux_package
 
 
 class PackageNoticesTests(unittest.TestCase):
+    def test_linux_notices_select_host_architecture(self):
+        owners = ("lib32z1: /usr/lib32/libz.so.1\n"
+                  "zlib1g:amd64: /lib/x86_64-linux-gnu/libz.so.1\n")
+        with patch("package_notices.subprocess.check_output", return_value=owners):
+            self.assertEqual(linux_package("libz.so.1", "x86_64-linux-gnu"), "zlib1g:amd64")
+            with self.assertRaises(ValueError):
+                linux_package("libz.so.1", "aarch64-linux-gnu")
+
     def test_index_and_portable_packages_have_all_texts(self):
         index = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         linked = set(re.findall(r"\]\((licenses/[^)]+)\)", index))

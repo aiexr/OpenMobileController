@@ -16,6 +16,16 @@ def copy_notices(target: Path) -> None:
     shutil.copytree(ROOT / "licenses", target / "licenses", dirs_exist_ok=True)
 
 
+def linux_package(name: str, multiarch: str) -> str:
+    # Runners can have both 32- and 64-bit libraries with the same filename.
+    suffix = f"/{multiarch}/{name}"
+    owners = subprocess.check_output(["dpkg-query", "-S", "*" + suffix], text=True)
+    packages = {line.split(": ")[0] for line in owners.splitlines() if line.endswith(suffix)}
+    if len(packages) != 1:
+        raise ValueError(f"Cannot establish one package for {suffix}: {sorted(packages)}")
+    return packages.pop()
+
+
 def linux_notices(bundle: Path) -> None:
     """Collect distribution notices for the libraries PyInstaller actually copied."""
     libraries = bundle / "OpenMobileController" / "_internal"
@@ -25,12 +35,11 @@ def linux_notices(bundle: Path) -> None:
     target = bundle / "licenses" / "linux"
     target.mkdir()
     inventory = []
+    multiarch = sysconfig.get_config_var("MULTIARCH")
+    if not multiarch:
+        raise ValueError("Python did not report a Linux multiarch directory")
     for name in names:
-        owners = subprocess.check_output(["dpkg-query", "-S", "*/" + name], text=True)
-        packages = {line.split(": ")[0] for line in owners.splitlines() if line.endswith("/" + name)}
-        if len(packages) != 1:
-            raise ValueError(f"Cannot establish one package for {name}: {sorted(packages)}")
-        package = packages.pop()
+        package = linux_package(name, multiarch)
         version = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", package], text=True)
         stem = package.split(":")[0]
         copyright_file = Path("/usr/share/doc") / stem / "copyright"
