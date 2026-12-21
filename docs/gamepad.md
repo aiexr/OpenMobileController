@@ -12,7 +12,7 @@ Mac supports preview only. Windows uses vJoy device 1. On Linux, click **Stop**,
 
 ## Arcade layouts
 
-Pick **SDVX** or **IIDX**, open the same menu again and choose **Output → Controller**. In the current desktop source app choose **Gamepad**, enter the code and click **Enable Gamepad**. Switching from Keyboard to Controller requires reconnecting. Switch back to Keyboard for key presses and **Edit bindings…**.
+Pick **SDVX** or **IIDX**, tap the sliders beside the layout name and choose **Output → Controller**. In the current desktop source app choose **Gamepad**, enter the code and click **Enable Gamepad**. Switching from Keyboard to Controller requires reconnecting. Switch back to Keyboard to show **Edit bindings** in the top bar.
 
 On Windows, configure [vJoy](https://github.com/shauleiz/vJoy) device 1 with X and Y axes and at least seven buttons. The receiver looks for `vJoyInterface.dll` in `%ProgramFiles%\vJoy\x64`. For the full Gamepad layout, enable Rx and Ry and 14 buttons. On Linux, use the uinput setup below.
 

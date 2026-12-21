@@ -11,7 +11,7 @@ OpenMobileController sends button presses from an iPhone or iPad to the desktop 
 | SDVX | BT: D F J K. FX: C/M. Left laser: Q/E. Right laser: U/O. |
 | Air Bar | A S D F G H J K Q W E R T Y U I, with Space for air. |
 
-Open the layout menu and choose **Edit bindings…**. Tap a control, choose A–Z or Space, and tap **Save**. Picking an assigned key swaps the two controls. **Restore defaults** applies to this layout when you save. If you use the desktop 4K profile editor, choose **Use phone keys** first. For IIDX, SDVX and Air Bar, switch **Output** to **Keyboard** to edit the keys.
+Tap **Edit bindings** in the top bar (**Edit keys** on smaller screens). Tap a control, choose A–Z or Space, and tap **Save**. Picking an assigned key swaps the two controls. **Restore defaults** applies to this layout when you save. If you use the desktop 4K profile editor, choose **Use phone keys** first. For IIDX, SDVX and Air Bar, tap the sliders beside the layout name and choose **Output → Keyboard** to make the button appear.
 
 **Air Bar** always follows your finger across the 16 lanes. Swipe up to leave the ground. Hold to sustain air, lower your finger to land, or lift to release. Other fingers can keep playing the slider. [Slider I/O](../docs/gamepad.md#air-bar) sends both rows and six levels of air to compatible Windows software.
 
@@ -40,6 +40,8 @@ Changing instruments, octaves or drum settings releases any notes you’re holdi
 
 ## Top bar
 
+Tap the current layout name to switch layouts. The checkmark shows what you’re playing. Tap the sliders beside the name for output, haptics and other settings for that layout. In TestFlight build 13, those settings are still in the layout menu.
+
 Tap the left arrow or swipe the top bar left to hide it. Tap **Show controls** or swipe it right to bring the bar back. Tap the USB status to open connection options, or tap the pairing code to copy it directly, even while disconnected.
 
 ## Connect
@@ -67,9 +69,9 @@ swiftc Sources/TaikoGeometry.swift Sources/RhythmBindings.swift Sources/AirBar.s
 
 ## Arcade controls
 
-For IIDX, use a circular finger motion on the platter and reverse direction to scratch back. In Keyboard mode, detents send Q or E by default. Fast bursts may exceed the keyboard pulse rate; a short queue favors fresh input and drops the previous direction when you reverse. Bind both directions in your game or emulator. To swap its side without changing the key map, open the layout menu while in IIDX and choose **Turntable: Move Right** or **Turntable: Move Left**.
+For IIDX, use a circular finger motion on the platter and reverse direction to scratch back. In Keyboard mode, detents send Q or E by default. Fast bursts may exceed the keyboard pulse rate; a short queue favors fresh input and drops the previous direction when you reverse. Bind both directions in your game or emulator. To swap its side without changing the key map, tap the sliders beside **IIDX** and choose **Turntable: Move Right** or **Turntable: Move Left**.
 
-For SDVX, select **Laser mode** from the layout menu. **Swipe** sends relative pulses as you drag horizontally. **Lever** sends repeated pulses while held off center and springs back to center on release. Returning to neutral, reversing direction, or lifting releases the previous direction immediately. **Laser sensitivity** is also saved. The left and right controls work independently of each other and the note pads. These are the keyboard options.
+For SDVX, tap the sliders and choose **Laser mode**. **Swipe** sends relative pulses as you drag horizontally. **Lever** sends repeated pulses while held off center and springs back to center on release. Returning to neutral, reversing direction, or lifting releases the previous direction immediately. **Laser sensitivity** is also saved. The left and right controls work independently of each other and the note pads. These are the keyboard options.
 
 To send analog input instead, choose **Output → Controller** in IIDX or SDVX and connect in [Gamepad](../docs/gamepad.md#arcade-layouts) mode. For SDVX choose **Turn** for circular movement or **Swipe** for horizontal control. Compatibility and timing vary by game and host; rotary timing has not been measured on hardware.
 
@@ -79,7 +81,7 @@ In Trackpad mode, tap with one finger for a left click or two for a right click.
 
 In Tablet mode, open **Tablet Area** to adjust the teal area that maps to your computer’s main display. Touch inside it to press and drag, then lift to release. The position sliders move the area through the space left over in each direction. At 50% it’s centered. Full width or height disables the corresponding position slider. Changes save immediately. **Reset** restores the full canvas and **Done** closes the editor.
 
-To move the cursor without pressing, choose **Tablet** and reopen the layout menu. Turn on **Follow Pencil hover**. Hover over the teal area to aim, then touch down to drag. This setting is off by default and requires an iPad and Apple Pencil that support hover on iPadOS 16.1 or later. It doesn’t change how finger input works.
+To move the cursor without pressing, choose **Tablet** and tap the sliders beside it. Turn on **Follow Pencil hover**. Hover over the teal area to aim, then touch down to drag. This setting is off by default and requires an iPad and Apple Pencil that support hover on iPadOS 16.1 or later. It doesn’t change how finger input works.
 
 Tablet sends no pressure data or native gestures such as pinch-to-zoom and Spaces swipes.
 
@@ -101,11 +103,11 @@ swiftc Sources/PointerGeometry.swift Tests/PointerGeometryTests.swift -o "$out/p
 
 ## Tap haptics
 
-Open the layout menu and select **Tap haptics**. Turn on **Enabled** and choose Light, Medium, or Firm. Each layout remembers its own settings, and haptics are off by default. Feedback is for deliberate presses, including a Trackpad click or a Tablet pen-down, not every movement, held repeat, or slide crossing. iOS controls whether the device can play the feedback.
+Tap the sliders and choose **Tap haptics**. Turn on **Enabled** and choose Light, Medium, or Firm. Each layout remembers its own settings, and haptics are off by default. Feedback is for deliberate presses, including a Trackpad click or a Tablet pen-down, not every movement, held repeat, or slide crossing. iOS controls whether the device can play the feedback.
 
 ### Gyro Aim (Trackpad)
 
-In Trackpad mode open **Gyro Aim** from the layout menu, enable it, and choose Low, Normal, or High sensitivity. It is off by default. Pair with the desktop, then hold **Hold to aim** and rotate the phone in landscape. Lift to stop. Touch, scroll, and drag continue to work. Device motion is only sampled while you hold the button in a connected foreground session. The desktop receives the usual relative pointer moves, not raw motion data. Physical direction and feel are not covered by the deterministic tests.
+In Trackpad mode tap the sliders, choose **Gyro Aim**, enable it, and choose Low, Normal, or High sensitivity. It is off by default. Pair with the desktop, then hold **Hold to aim** and rotate the phone in landscape. Lift to stop. Touch, scroll, and drag continue to work. Device motion is only sampled while you hold the button in a connected foreground session. The desktop receives the usual relative pointer moves, not raw motion data. Physical direction and feel are not covered by the deterministic tests.
 
 ## Check matching desktop and iOS pairing without devices
 

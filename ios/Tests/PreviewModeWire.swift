@@ -3,6 +3,22 @@ import Foundation
 @main
 enum PreviewModeWire {
     static func main() throws {
+        let layouts = ControllerLayout.groups.flatMap(\.layouts)
+        precondition(layouts.count == Set(layouts.map(\.name)).count)
+        precondition(Set(layouts.compactMap(\.rhythmLayout)) == Set(RhythmLayout.allCases))
+        let slideKeys = ["4K": "mania4k", "7K": "mania7k", "Taiko": "taiko", "IIDX": "iidx", "SDVX": "sdvx"]
+        let modes: [String: PointerMode] = [
+            "Trackpad": .trackpad, "Tablet": .tablet, "Gamepad": .gamepad, "MIDI": .midi, "Orbit": .orbit
+        ]
+        let alternate: [String: PointerMode] = ["IIDX": .gamepad, "SDVX": .gamepad, "Air Bar": .slider]
+        precondition(Set(layouts.map(\.name)) == Set(modes.keys).union(RhythmLayout.allCases.map(\.rawValue)))
+        for layout in layouts {
+            let normal = modes[layout.name] ?? .keyboard
+            precondition(layout.mode(controller: false) == normal)
+            precondition(layout.mode(controller: true) == (alternate[layout.name] ?? normal))
+            precondition(layout.slidePreferenceKey == slideKeys[layout.name].map { "slideAcrossPads." + $0 })
+        }
+
         let code = "012345"
         let auto = Data("OCA \(code)\n".utf8)
         let keyboard = "D KeyD\nP\n"

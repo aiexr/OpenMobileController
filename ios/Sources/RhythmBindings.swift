@@ -111,6 +111,7 @@ final class BindingEditor: UITableViewController {
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell()
+        cell.selectionStyle = .none
         let button = UIButton(type: .system)
         button.contentHorizontalAlignment = .leading
         let row = indexPath.row
@@ -124,7 +125,31 @@ final class BindingEditor: UITableViewController {
         } else {
             let name = bindings.layout.controls[row]
             let current = bindings.keys[row]
-            button.setTitle(name + "     " + RhythmBindings.label(current) + " ▾", for: .normal)
+            let key = RhythmBindings.label(current)
+            let label = UILabel()
+            label.text = name
+            label.font = .preferredFont(forTextStyle: .body)
+            label.adjustsFontForContentSizeCategory = true
+            label.isAccessibilityElement = false
+            label.translatesAutoresizingMaskIntoConstraints = false
+            cell.contentView.addSubview(label)
+            let margins = cell.contentView.layoutMarginsGuide
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+                label.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
+                label.trailingAnchor.constraint(lessThanOrEqualTo: margins.trailingAnchor, constant: -100)
+            ])
+            var style = UIButton.Configuration.plain()
+            style.title = key
+            style.image = UIImage(systemName: "chevron.up.chevron.down", withConfiguration: UIImage.SymbolConfiguration(scale: .small))
+            style.imagePlacement = .trailing
+            style.imagePadding = 8
+            style.contentInsets = .zero
+            button.configuration = style
+            button.contentHorizontalAlignment = .trailing
+            button.accessibilityLabel = name
+            button.accessibilityValue = key
+            button.accessibilityHint = "Choose a different key"
             button.showsMenuAsPrimaryAction = true
             button.menu = UIMenu(children: RhythmBindings.choices.map { key in
                 UIAction(title: RhythmBindings.label(key), state: key == current ? .on : .off) { [weak self] _ in
@@ -139,8 +164,9 @@ final class BindingEditor: UITableViewController {
         NSLayoutConstraint.activate([
             button.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
             button.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
-            button.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
-            button.heightAnchor.constraint(equalToConstant: 44)
+            button.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+            button.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
         ])
         return cell
     }

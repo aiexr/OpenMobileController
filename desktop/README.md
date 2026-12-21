@@ -15,7 +15,7 @@ If Follow iPhone can't identify the mode, check the code and unlock the phone. I
 
 ## Take your 4K keys with you
 
-The iOS app saves bindings on the phone for all six rhythm layouts. Open the layout menu and choose **Edit bindings…**. Leave **Use phone keys** selected on the desktop.
+The iOS app saves bindings on the phone for all six rhythm layouts. Tap **Edit bindings** in the phone’s top bar. If you loaded a desktop 4K profile, click **Use phone keys** to stop overriding the phone’s bindings.
 
 The separate desktop 4K profile editor below is only in the source build.
 

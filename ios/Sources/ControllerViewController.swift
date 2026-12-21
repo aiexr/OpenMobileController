@@ -11,8 +11,9 @@ final class ControllerViewController: UIViewController {
     private let connectionButton = UIButton(type: .system)
     private let codeButton = UIButton(type: .system)
     private let picker = UIButton(type: .system)
-    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet", "Gamepad", "MIDI", "Air Bar", "Orbit"]
-    private var selectedLayout = 0
+    private let editKeys = UIButton(type: .system)
+    private let settings = UIButton(type: .system)
+    private var selectedLayout = ControllerLayout.rhythm(.four)
     private let slideButton = UIButton(type: .system)
     private let showHeader = UIButton(type: .system)
     private var headerGlass: UIVisualEffectView!
@@ -75,9 +76,24 @@ final class ControllerViewController: UIViewController {
 
         picker.configuration = .tinted()
         picker.accessibilityLabel = "Layout"
-        picker.showsMenuAsPrimaryAction = true
+        picker.configuration?.image = UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+        picker.configuration?.imagePlacement = .trailing
+        picker.configuration?.imagePadding = 6
+        picker.addTarget(self, action: #selector(showLayouts), for: .touchUpInside)
         picker.setContentCompressionResistancePriority(.required, for: .horizontal)
         picker.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+
+        settings.configuration = .plain()
+        settings.configuration?.image = UIImage(systemName: "slider.horizontal.3")
+        settings.showsMenuAsPrimaryAction = true
+        settings.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        settings.heightAnchor.constraint(equalToConstant: 44).isActive = true
+
+        editKeys.configuration = .gray()
+        editKeys.configuration?.title = "Edit bindings"
+        editKeys.addTarget(self, action: #selector(editCurrentBindings), for: .touchUpInside)
+        editKeys.setContentCompressionResistancePriority(.required, for: .horizontal)
+        editKeys.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
 
         slideButton.configuration = .gray()
         slideButton.addTarget(self, action: #selector(toggleSliding), for: .touchUpInside)
@@ -89,7 +105,7 @@ final class ControllerViewController: UIViewController {
         divider.backgroundColor = .separator
         divider.widthAnchor.constraint(equalToConstant: 1).isActive = true
         divider.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        let playControls = UIStackView(arrangedSubviews: [picker, slideButton])
+        let playControls = UIStackView(arrangedSubviews: [picker, settings, editKeys, slideButton])
         playControls.spacing = 4
         playControls.alignment = .center
         let hideHeader = UIButton(type: .system)
@@ -212,7 +228,7 @@ final class ControllerViewController: UIViewController {
         transport.onStatus = { [weak self] message, connected in
             guard let self else { return }
             self.pointer.connected = connected
-            self.gamepad.connected = connected && self.selectedLayout == 7
+            self.gamepad.connected = connected && self.selectedLayout == .gamepad
             self.updateConnectionMenu(message, connected: connected)
             if connected != self.wasConnected {
                 self.wasConnected = connected
@@ -228,7 +244,13 @@ final class ControllerViewController: UIViewController {
         pointer.gyroEnabled = UserDefaults.standard.bool(forKey: "gyroAimEnabled")
         let sensitivity = UserDefaults.standard.double(forKey: "gyroAimSensitivity")
         pointer.gyroSensitivity = sensitivity > 0 ? sensitivity : 1
-        applyLayout(index: 0)
+        applyLayout(.rhythm(.four))
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let title = view.safeAreaLayoutGuide.layoutFrame.width < 700 ? "Edit keys" : "Edit bindings"
+        if editKeys.configuration?.title != title { editKeys.configuration?.title = title }
     }
 
     private func setupHeaderHandle(_ button: UIButton, symbol: String, title: String, action: Selector) {
@@ -324,9 +346,7 @@ final class ControllerViewController: UIViewController {
     @objc private func collapseHeader() { setHeaderCollapsed(true) }
     @objc private func expandHeader() { setHeaderCollapsed(false) }
 
-    private func setHeaderCollapsed(_ collapsed: Bool) {
-        guard collapsed != isHeaderCollapsed else { return }
-        isHeaderCollapsed = collapsed
+    private func releaseSurfaceInput() {
         orbit.clear(emit: false)
         air.clear(emit: false)
         surface.clear(emit: transport.mode == .gamepad)
@@ -335,6 +355,12 @@ final class ControllerViewController: UIViewController {
         gamepad.clear(emit: true)
         transport.releaseAll()
         invalidateTapFeedback()
+    }
+
+    private func setHeaderCollapsed(_ collapsed: Bool) {
+        guard collapsed != isHeaderCollapsed else { return }
+        isHeaderCollapsed = collapsed
+        releaseSurfaceInput()
         view.layoutIfNeeded()
         if collapsed {
             surfaceExpandedTop.isActive = false
@@ -404,35 +430,34 @@ final class ControllerViewController: UIViewController {
         gamepad.clear(emit: false)
     }
 
+    @objc private func showLayouts() {
+        guard presentedViewController == nil else { return }
+        releaseSurfaceInput()
+        let menu = LayoutPicker(from: picker, current: selectedLayout) { [weak self] layout in
+            self?.applyLayout(layout)
+        }
+        present(menu, animated: true)
+    }
+
     private func updateLayoutMenu() {
         didEnableHaptics = hapticsEnabled
-        picker.setTitle(layouts[selectedLayout] + " ▾", for: .normal)
-        picker.accessibilityValue = layouts[selectedLayout]
-        var actions: [UIMenuElement] = layouts.enumerated().map { index, name in
-            UIAction(title: name, state: index == selectedLayout ? .on : .off) { [weak self] _ in
-                self?.applyLayout(index: index)
-            }
-        }
-        if let layout = RhythmLayout(rawValue: layouts[selectedLayout]) {
-            if !controllerOutput(layout) {
-                actions.insert(UIAction(title: "Edit bindings…", image: UIImage(systemName: "keyboard")) { [weak self] _ in
-                    self?.editBindings(layout)
-                }, at: 0)
-            }
-            if layout.hasController || layout == .air {
-                let enabled = controllerOutput(layout)
-                let options = ["Keyboard", layout == .air ? "Slider I/O" : "Controller"].enumerated().map { index, name in
-                    UIAction(title: name, state: enabled == (index == 1) ? .on : .off) { [weak self] _ in
-                        guard let self else { return }
-                        UserDefaults.standard.set(index == 1, forKey: layout.outputPreference)
-                        self.applyLayout(index: self.selectedLayout)
-                    }
+        picker.configuration?.title = selectedLayout.name
+        picker.accessibilityValue = selectedLayout.name
+        settings.accessibilityLabel = selectedLayout.name + " settings"
+        editKeys.isHidden = selectedLayout.rhythmLayout.map(controllerOutput) ?? true
+        var actions: [UIMenuElement] = []
+        if let layout = selectedLayout.rhythmLayout, layout.hasController || layout == .air {
+            let enabled = controllerOutput(layout)
+            let options = ["Keyboard", layout == .air ? "Slider I/O" : "Controller"].enumerated().map { index, name in
+                UIAction(title: name, state: enabled == (index == 1) ? .on : .off) { [weak self] _ in
+                    guard let self else { return }
+                    UserDefaults.standard.set(index == 1, forKey: layout.outputPreference)
+                    self.applyLayout(self.selectedLayout)
                 }
-                actions.insert(UIMenu(title: "Output: " + options[enabled ? 1 : 0].title, children: options), at: 0)
             }
+            actions.append(UIMenu(title: "Output: " + options[enabled ? 1 : 0].title, children: options))
         }
-        actions.append(makeHapticMenu())
-        if selectedLayout == 6, PointerSurface.canOfferPencilHover {
+        if selectedLayout == .tablet, PointerSurface.canOfferPencilHover {
             let enabled = pointer.followsPencilHover
             let toggle = UIAction(title: "Follow Pencil hover", state: enabled ? .on : .off) { [weak self] _ in
                 self?.pointer.followsPencilHover = !enabled
@@ -441,7 +466,7 @@ final class ControllerViewController: UIViewController {
             toggle.subtitle = "Move without pressing on iPads that support Apple Pencil hover."
             actions.append(toggle)
         }
-        if selectedLayout == 5 {
+        if selectedLayout == .trackpad {
             let enabled = pointer.gyroEnabled
             let toggle = UIAction(title: "Enabled", state: enabled ? .on : .off) { [weak self] _ in
                 UserDefaults.standard.set(!enabled, forKey: "gyroAimEnabled")
@@ -457,40 +482,40 @@ final class ControllerViewController: UIViewController {
             }
             actions.append(UIMenu(title: enabled ? "Gyro Aim: On" : "Gyro Aim: Off", children: [toggle] + levels))
         }
-        if selectedLayout == 3 {
+        if selectedLayout == .rhythm(.iidx) {
             let right = UserDefaults.standard.bool(forKey: "iidxScratchRight")
             actions += [UIAction(title: right ? "Turntable: Move Left" : "Turntable: Move Right") { [weak self] _ in
                 UserDefaults.standard.set(!right, forKey: "iidxScratchRight")
-                self?.applyLayout(index: 3)
+                self?.applyLayout(.rhythm(.iidx))
             }]
         }
-        if selectedLayout == 4 {
+        if selectedLayout == .rhythm(.sdvx) {
             let analog = controllerOutput(.sdvx)
             let modeKey = analog ? "sdvxAnalogTurn" : "sdvxLaserLever"
             let lever = UserDefaults.standard.bool(forKey: modeKey)
             let modes = ["Swipe", analog ? "Turn" : "Lever"].enumerated().map { index, name in
                 UIAction(title: name, state: (index == 1) == lever ? .on : .off) { [weak self] _ in
                     UserDefaults.standard.set(index == 1, forKey: modeKey)
-                    self?.applyLayout(index: 4)
+                    self?.applyLayout(.rhythm(.sdvx))
                 }
             }
             let current = laserSensitivity
             let speeds = [("Low", 0.65), ("Normal", 1.0), ("High", 1.55)].map { name, value in
                 UIAction(title: name, state: current == CGFloat(value) ? .on : .off) { [weak self] _ in
                     UserDefaults.standard.set(value, forKey: "sdvxLaserSensitivity")
-                    self?.applyLayout(index: 4)
+                    self?.applyLayout(.rhythm(.sdvx))
                 }
             }
-            picker.menu = UIMenu(children: actions + [
+            actions += [
                 UIMenu(title: "Laser mode", children: modes),
                 UIMenu(title: "Laser sensitivity", children: speeds)
-            ])
-        } else {
-            picker.menu = UIMenu(children: actions)
+            ]
         }
+        actions.append(makeHapticMenu())
+        settings.menu = UIMenu(title: selectedLayout.name, children: actions)
     }
 
-    private var hapticPrefix: String { "tapHaptics." + layouts[selectedLayout] }
+    private var hapticPrefix: String { "tapHaptics." + selectedLayout.name }
     private var hapticsEnabled: Bool { UserDefaults.standard.bool(forKey: hapticPrefix + ".enabled") }
     private var hapticLevel: HapticLevel {
         UserDefaults.standard.string(forKey: hapticPrefix + ".level").flatMap(HapticLevel.init(rawValue:)) ?? .medium
@@ -543,10 +568,6 @@ final class ControllerViewController: UIViewController {
         return value > 0 ? CGFloat(value) : 1
     }
 
-    private func slidePreferenceKey(_ index: Int) -> String {
-        "slideAcrossPads." + ["mania4k", "mania7k", "taiko", "iidx", "sdvx"][index]
-    }
-
     private func setSliding(_ enabled: Bool) {
         surface.sliding = enabled
         slideButton.setTitle(enabled ? "Slide: On" : "Slide: Off", for: .normal)
@@ -554,8 +575,9 @@ final class ControllerViewController: UIViewController {
     }
 
     @objc private func toggleSliding() {
+        guard let key = selectedLayout.slidePreferenceKey else { return }
         let enabled = !surface.sliding
-        UserDefaults.standard.set(enabled, forKey: slidePreferenceKey(selectedLayout))
+        UserDefaults.standard.set(enabled, forKey: key)
         setSliding(enabled)
     }
 
@@ -567,36 +589,30 @@ final class ControllerViewController: UIViewController {
         RhythmBindings(layout, saved: UserDefaults.standard.stringArray(forKey: layout.bindingPreference))
     }
 
-    private func editBindings(_ layout: RhythmLayout) {
+    @objc private func editCurrentBindings() {
+        guard let layout = selectedLayout.rhythmLayout, !controllerOutput(layout),
+              presentedViewController == nil else { return }
         surface.clear(emit: true)
         air.clear(emit: true)
         let editor = BindingEditor(bindings(layout)) { [weak self] edited in
             guard let self else { return }
             UserDefaults.standard.set(edited.keys, forKey: layout.bindingPreference)
-            self.applyLayout(index: self.selectedLayout)
+            self.applyLayout(self.selectedLayout)
         }
         let navigation = UINavigationController(rootViewController: editor)
         navigation.modalPresentationStyle = .formSheet
+        navigation.overrideUserInterfaceStyle = .dark
+        navigation.view.tintColor = view.tintColor
         present(navigation, animated: true)
     }
 
-    private func applyLayout(index: Int) {
-        if selectedLayout != index { invalidateTapFeedback() }
-        selectedLayout = index
+    private func applyLayout(_ layout: ControllerLayout) {
+        if selectedLayout != layout { invalidateTapFeedback() }
+        selectedLayout = layout
         updateLayoutMenu()
-        let rhythm = RhythmLayout(rawValue: layouts[index])
+        let rhythm = layout.rhythmLayout
         let controller = rhythm.map(controllerOutput) ?? false
-        let mode: PointerMode
-        switch index {
-        case 3, 4: mode = controller ? .gamepad : .keyboard
-        case 10: mode = .orbit
-        case 9: mode = controller ? .slider : .keyboard
-        case 5: mode = .trackpad
-        case 6: mode = .tablet
-        case 7: mode = .gamepad
-        case 8: mode = .midi
-        default: mode = .keyboard
-        }
+        let mode = layout.mode(controller: controller)
         let isPointer = mode == .trackpad || mode == .tablet
         // Layouts may share a transport (e.g. IIDX and the generic gamepad).
         // Release the old surface before handing that stream to the new one.
@@ -612,8 +628,8 @@ final class ControllerViewController: UIViewController {
         }
         pointer.isHidden = !isPointer
         midi.isHidden = mode != .midi
-        gamepad.isHidden = index != 7
-        gamepad.connected = transport.connected && index == 7
+        gamepad.isHidden = layout != .gamepad
+        gamepad.connected = transport.connected && layout == .gamepad
         orbit.isHidden = mode != .orbit
         air.isHidden = rhythm != .air
         surface.isHidden = rhythm == nil || rhythm == .air
@@ -624,13 +640,15 @@ final class ControllerViewController: UIViewController {
             air.configure(keys: profile.keys, native: controller)
             return
         }
-        setSliding(UserDefaults.standard.bool(forKey: slidePreferenceKey(index)))
-        if index == 2 {
+        if let key = layout.slidePreferenceKey {
+            setSliding(UserDefaults.standard.bool(forKey: key))
+        }
+        if rhythm == .taiko {
             surface.setKeys(profile.keys, taiko: true)
             return
         }
-        if index == 3 || index == 4 {
-            let preset: ArcadeGeometry.Preset = index == 3 ? .iidx : .sdvx
+        if rhythm == .iidx || rhythm == .sdvx {
+            let preset: ArcadeGeometry.Preset = rhythm == .iidx ? .iidx : .sdvx
             let right = UserDefaults.standard.bool(forKey: "iidxScratchRight")
             let arcade = ArcadeGeometry(bounds: .zero, preset: preset, scratchRight: right)
             surface.setKeys(arcade.keys, preset: preset, scratchRight: right,
