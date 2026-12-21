@@ -2,38 +2,34 @@
 
 # OpenController
 
-Use your iPhone or iPad as a wired controller. The desktop app turns taps into keystrokes. The phone doesn't act as a hardware keyboard, so some games may ignore its input.
+Use your iPhone or iPad as a wired controller for rhythm games, or as a MIDI keyboard and drum pad for [FL Studio](desktop/README.md#midi-in-fl-studio).
 
-[Desktop releases](https://github.com/aiexr/OpenController/releases) · [Build the iOS app](ios/README.md#build) · [Desktop setup](desktop/README.md#desktop-app)
+<img src="docs/media/ios-4k.png" width="820" alt="Four rhythm game keys on an iPhone">
 
-<p align="center">
-  <img src="docs/media/ios-4k.png" width="820" alt="OpenController's iPhone 4K layout with four rhythm pads labeled D, F, J, and K">
-</p>
+## Installation
 
-## First USB test
+- **iPhone or iPad** — [Build the app in Xcode](ios/README.md#build) for iOS 16 or later. TestFlight is invite-only.
+- **Mac, Windows or Linux** — [Download the desktop app](https://github.com/aiexr/OpenController/releases) and [install the USB helper](desktop/README.md#desktop-app).
 
-You'll need both apps and the separate [`iproxy` USB helper](desktop/README.md#desktop-app). The iOS app requires iOS 16 or later. TestFlight is internal only, so you may need to [build it in Xcode](ios/README.md#build).
+## Playing a game
 
-1. Connect your unlocked device with a USB data cable. Keep OpenController open on both devices.
-2. Choose **Keyboard** on the computer and **4K** on the phone.
-3. Enter the phone's six-digit code on the computer and click **Test Input**.
-4. Hold **D**, then let go. Check for **D pressed** and **D released** on the computer. Click **Stop**.
+1. Open both apps and plug your phone into your computer. Tap **Trust** if asked.
+2. On your phone, choose **4K**, **7K**, **Taiko**, **IIDX** or **SDVX**.
+3. Choose **Keyboard** on your computer, enter the code from your phone and click **Enable Keyboard**. Switch back to your game.
 
-**Test Input** won't type into other apps. To send keys to the active app, enter the code again and choose **Enable Keyboard**. On macOS, this requires Accessibility permission.
+For 4K, set the lanes in your game to **D F J K**, from left to right.
 
-<p align="center">
-  <img src="docs/media/desktop-macos.png" width="392" alt="OpenController Mac desktop preview in Keyboard mode, with a pairing field and Test Input and Enable Keyboard buttons">
-</p>
+## Playing in FL Studio
 
-On builds with **Try without a phone**, use it to preview a Keyboard-to-Trackpad switch offline. With compatible apps on both devices, **Follow iPhone** detects the mode for preview. [Check which USB setup to use](docs/usb-quickstart.md#match-the-builds).
+For now, you’ll need the [desktop app from source](desktop/README.md#desktop-app) on Windows or Mac.
 
-## Compatibility
+Choose **MIDI** on both devices. On Windows, [select a virtual MIDI port](desktop/README.md#midi-in-fl-studio). Enter the pairing code and click **Enable MIDI**. In FL Studio, enable that port under **Options → MIDI settings → Input**. On Mac, look for **OpenController MIDI**.
 
-The Apple silicon Mac, Windows x64 and Linux x64 builds support **Keyboard** with [4K, 7K, Taiko, IIDX and SDVX layouts](ios/README.md). The Mac app also previews Trackpad, Tablet and MIDI. For Trackpad and Tablet, choose the same mode on both devices.
+Select an instrument in the Channel Rack and play it from **Piano**. Tap **− Oct** to go down an octave.
 
-The [desktop source](desktop/README.md#desktop-app) also supports optional pointer output and experimental Gamepad previews. The [Android sender](android/README.md) is a separate 4K developer preview.
+For **Drums**, tap **4 × 4** to change the number of rows and columns. If you’re using FPC, [map the pads](desktop/README.md#midi-in-fl-studio) starting at the bottom left.
 
-[Handbook](docs/index.md) · [Input modes](docs/output-modes.md) · [Wired testing](docs/wired-test.md)
+[More controls](docs/output-modes.md) · [Android preview](android/README.md) · [Handbook](docs/index.md)
 
 ## License
 

@@ -6,7 +6,7 @@ The first build tests an iPhone sending key edges to a desktop over a data cable
 
 The app listens on device loopback port 47823 while it is open. The desktop companion connects to a loopback port forwarded over a trusted USB connection. There is no LAN discovery or fallback in this build.
 
-Messages are ASCII lines ending in LF. The companion sends `OC1 <token>` first, using the six-digit code shown by the app. The app answers `OK` or closes the connection. After pairing, the device can send:
+Messages are ASCII lines ending in LF. The companion sends `OC1 <token>` first, using the six-digit code shown by the app. For keyboard layouts, the app answers `OK` or closes the connection. After pairing, the device can send:
 
 | Message | Meaning |
 | --- | --- |
@@ -16,6 +16,10 @@ Messages are ASCII lines ending in LF. The companion sends `OC1 <token>` first, 
 | `P` | Heartbeat, with no input effect. |
 
 This prototype supports `KeyA` through `KeyZ` and `Space`. The companion releases held keys if the session ends or stops responding. The token is session pairing for the local USB path, not authentication for an internet-facing service.
+
+### MIDI
+
+The MIDI layout answers a valid `OC1` or preview `OCA` request with `OK midi`. Only MIDI and Follow iPhone preview accept that response. A note uses `D Piano60` or `D Drum36` for press and the corresponding `U` for release. Pitches are decimal 0–127 without leading zeros. Heartbeat and reset work as above. Changing instruments or transposing while holding notes sends `R` without re-pairing. Desktop MIDI also accepts the older keyboard handshake and translates physical keys separately.
 
 ## What to measure
 

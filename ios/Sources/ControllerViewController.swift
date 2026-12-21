@@ -4,11 +4,12 @@ final class ControllerViewController: UIViewController {
     private let transport = ControllerTransport()
     private let surface = PadSurface()
     private let pointer = PointerSurface(frame: .zero)
+    private let midi = MIDISurface(frame: .zero)
     private let gamepad = GamepadSurface(frame: .zero)
     private let connectionButton = UIButton(type: .system)
     private let codeButton = UIButton(type: .system)
     private let picker = UIButton(type: .system)
-    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet", "Gamepad"]
+    private let layouts = ["4K", "7K", "Taiko", "IIDX", "SDVX", "Trackpad", "Tablet", "Gamepad", "MIDI"]
     private var selectedLayout = 0
     private let slideButton = UIButton(type: .system)
     private let showHeader = UIButton(type: .system)
@@ -118,6 +119,8 @@ final class ControllerViewController: UIViewController {
         view.addSubview(pointer)
         gamepad.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(gamepad)
+        midi.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(midi)
         view.addSubview(showHeader)
 
         let safe = view.safeAreaLayoutGuide
@@ -145,6 +148,10 @@ final class ControllerViewController: UIViewController {
             pointer.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
             pointer.topAnchor.constraint(equalTo: surface.topAnchor),
             pointer.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
+            midi.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            midi.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            midi.topAnchor.constraint(equalTo: surface.topAnchor),
+            midi.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
             gamepad.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
             gamepad.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
             gamepad.topAnchor.constraint(equalTo: surface.topAnchor),
@@ -175,6 +182,11 @@ final class ControllerViewController: UIViewController {
         }
         gamepad.onFrame = { [weak self] frame in self?.transport.gamepadFrame(frame) }
         gamepad.onTap = { [weak self] in self?.requestTapFeedback() }
+        midi.onNote = { [weak self] instrument, note, down in
+            self?.transport.midiNote(instrument, note: note, down: down)
+        }
+        midi.onTap = { [weak self] in self?.requestTapFeedback() }
+        midi.onReset = { [weak self] in self?.transport.releaseAll() }
         transport.onStatus = { [weak self] message, connected in
             guard let self else { return }
             self.pointer.connected = connected
@@ -183,6 +195,7 @@ final class ControllerViewController: UIViewController {
             if connected != self.wasConnected {
                 self.wasConnected = connected
                 // Do not carry pads pressed before pairing across the handshake.
+                self.midi.clear()
                 self.surface.clear(emit: false)
                 self.pointer.clear(emit: false)
             }
@@ -264,6 +277,8 @@ final class ControllerViewController: UIViewController {
             let mode = transport.mode == .trackpad ? "Trackpad" : "Tablet"
             let systems = transport.mode == .trackpad ? "Mac, Windows or Linux" : "Mac or Windows"
             desktop = "In OpenController on \(systems), choose \(mode), enter the code, then click Test Input. For live input, click Stop, re-enter the code, then click Enable \(mode). The app uses iproxy for USB forwarding."
+        case .midi:
+            desktop = "Choose MIDI on Mac or Windows and enter the code. On Windows, select your MIDI output. Click Enable MIDI, then enable the same input in FL Studio. On Mac the input is OpenController MIDI."
         case .gamepad:
             desktop = """
             In OpenController on your computer, choose Gamepad, enter the code below, then click Test Input. If the USB helper is missing, install iproxy on your computer.
@@ -288,6 +303,7 @@ final class ControllerViewController: UIViewController {
         isHeaderCollapsed = collapsed
         surface.clear(emit: false)
         pointer.clear(emit: false)
+        midi.clear()
         gamepad.clear(emit: true)
         transport.releaseAll()
         invalidateTapFeedback()
@@ -354,6 +370,7 @@ final class ControllerViewController: UIViewController {
         transport.stop()
         surface.clear(emit: false)
         pointer.clear(emit: false)
+        midi.clear()
         gamepad.clear(emit: false)
     }
 
@@ -501,17 +518,20 @@ final class ControllerViewController: UIViewController {
         case 5: mode = .trackpad
         case 6: mode = .tablet
         case 7: mode = .gamepad
+        case 8: mode = .midi
         default: mode = .keyboard
         }
         let isPointer = mode == .trackpad || mode == .tablet
         if mode != transport.mode {
             surface.clear(emit: false)
+            midi.clear()
             gamepad.clear(emit: false)
             let pointerMode: PointerMode = isPointer ? mode : .keyboard
             if pointer.mode != pointerMode { pointer.mode = pointerMode }
             transport.selectMode(mode)
         }
         pointer.isHidden = !isPointer
+        midi.isHidden = mode != .midi
         gamepad.isHidden = mode != .gamepad
         surface.isHidden = mode != .keyboard
         slideButton.isHidden = mode != .keyboard

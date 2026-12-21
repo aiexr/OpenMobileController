@@ -15,6 +15,8 @@ If Follow iPhone can't identify the mode, check the code and unlock the phone. I
 
 ## Take your 4K keys with you
 
+The 4K editor is only in the desktop source build. If you downloaded v0.1.1, change the keys in your game instead.
+
 Choose **Keyboard → 4K bindings…** in the desktop app. Name the layout and pick four different keys (A–Z or Space), left to right. **Save as…** writes a small JSON file with just the name, format and four keys. On another computer, use **Load…**, check the lanes, then **Apply**. Neither loading nor applying starts input.
 
 Select **4K** on the phone. **Test Input** shows the new keys; **Enable Keyboard** sends them. The phone reports keys, not lane IDs: while the profile is active, D/F/J/K are translated even on other pads and all other keys are ignored. Stop and choose **Use phone keys** before changing layouts. Closing the desktop app resets the mapping. Follow iPhone and the CLI always show the original keys.
@@ -35,11 +37,6 @@ python3 -m unittest discover -s desktop -v
 
 ### Desktop app
 
-For a first test, choose **Keyboard** on the desktop and **4K** on the phone.
-Hold and release **D**; the preview should show **D pressed**, then **D released**.
-**Try without a phone** runs an offline demo of a Keyboard-to-Trackpad
-reconnect. No cable, USB helper, or input permission is needed.
-
 Open the **OpenController** desktop app. If you're running the source instead,
 use a Python installation with Tk:
 
@@ -50,9 +47,8 @@ python3 desktop/open_controller_gui.py
 1. Plug in and unlock your iPhone, then open OpenController on it.
 2. Select **Keyboard**, **Gamepad** (experimental), **Trackpad**,
    **Tablet**, or **MIDI**. The source app offers Trackpad on macOS, Windows
-   and Linux. Tablet is available on macOS and Windows. MIDI is Mac-only.
-   Choose the matching phone mode for Gamepad, Trackpad or Tablet; MIDI uses
-   a button layout on the phone.
+   and Linux. Tablet and MIDI are available on macOS and Windows.
+   Choose the matching phone mode for Gamepad, Trackpad, Tablet or MIDI.
 3. Enter the phone's six-digit code. Choose **Test Input** (called
    **Preview MIDI** in MIDI mode) to check the connection without sending
    input, or **Enable** to send live input in the selected mode.
@@ -159,48 +155,36 @@ architectures. Hosted smoke checks on Windows and Linux do not verify physical
 USB, permission prompts, or input delivery; macOS GUI startup needs a hands-on
 check in a logged-in desktop session.
 
-### MIDI output on macOS
+### MIDI in FL Studio
+
+Use the current iOS and desktop source builds for Piano and Drums. Connect over USB [as above](#desktop-app) and choose **MIDI** on both devices. **Preview MIDI** shows note numbers without playing them. If you preview first, click **Stop** and re-enter the code.
+
+1. On **Windows**, create a virtual MIDI port called `OpenController` in a utility such as [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html). Keep it running. Click **Refresh** in OpenController and select that port. On **Mac**, the app creates its own **OpenController MIDI** input when you connect.
+2. Enter the pairing code and click **Enable MIDI**. In FL Studio, open [Options → MIDI settings](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/envsettings_midi.htm). Under **Input**, select the port, choose **(generic controller)** and turn on **Enable**. Leave the matching **Output** off to avoid feedback.
+3. Select an instrument in the Channel Rack. Try **Piano** on your phone. The first white key plays middle C (MIDI 60). Tap **− Oct** to drop to 48.
+4. For drums, load [FPC](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/FPC.htm) and choose **Drums** on your phone. With a 4 × 4 grid, use **Map notes for entire bank** in FPC and tap pads 1–16 in order, starting at the bottom left. Save the note layout in FPC. For a second bank, change **Note 36** to **52** and repeat for bank B.
+
+To play on Windows without a DAW, select **Microsoft GS Wavetable Synth** if available. This plays drums on channel 10. For FL Studio, use the virtual port so both instruments go to your chosen channel.
+
+**Channel** (1–16) and **Velocity** (1–127) default to 1 and 100. **Legacy base** only affects older keyboard layouts. It sets the Q pad to MIDI note 48 by default (range 0–101). Q–P, A–L, Z–M and Space follow in order. Stopping or losing the connection releases held notes.
+
+#### Command line
+
+With USB forwarding running, use `--emit-midi` for live notes. On Windows, list the ports first and replace `1` below with your port number.
 
 ```sh
-python3 desktop/open_controller.py --emit-midi
+py -3 desktop/open_controller.py --list-midi-ports
+py -3 desktop/open_controller.py --emit-midi --midi-port 1
 ```
 
-Connect the iPhone by USB using the existing forwarding step, start the
-receiver, then select **OpenController MIDI** in FL Studio's MIDI input
-settings. Use an existing phone layout with keyboard pad bindings. This mode
-creates a temporary CoreMIDI source and sends MIDI instead of desktop keys; no
-keyboard accessibility access is needed.
+On Mac, run `python3 desktop/open_controller.py --emit-midi`. Both platforms accept `--midi-channel`, `--midi-velocity` and `--midi-base`. Replace `--emit-midi` with `--check-midi` to open and close the output without sending notes or connecting a phone.
 
-Pads map through consecutive MIDI note numbers in physical order: Q–P, A–L,
-Z–M, then Space. Set **Base note** (Q, 0–101), **Channel** (1–16), and
-**Velocity** (note-on, 1–127) before starting a session. Defaults are 48, 1,
-and 100. Use `--midi-base`, `--midi-channel`, and `--midi-velocity` in the CLI.
-In the app, **Preview MIDI** shows mapped note numbers and on/off state
-without opening a CoreMIDI source or sending notes. **Enable MIDI** opens
-the live source **OpenController MIDI** for the duration of the session.
-Releasing a pad, receiving release-all, stopping, or losing the connection
-releases held notes. No MIDI faders, knobs, or external hardware are required
-or emulated by this mode.
-
-To check CoreMIDI from the current process without a phone, pairing code, or
-notes:
-
-```sh
-python3 desktop/open_controller.py --check-midi
-```
-
-This briefly creates and removes the virtual source. Success only confirms
-that CoreMIDI opened and removed it, not that a DAW can receive notes. Failures
-identify the operation and report the OSStatus when available. `-10833` means
-the process could not connect to the MIDI service; retry from a regular
-Terminal in your logged-in Mac desktop session. Accessibility permission is
-not needed for MIDI. Neither mode configures IAC or other system MIDI routes.
+If CoreMIDI reports `-10833`, retry from Terminal while logged into your Mac. MIDI works without Accessibility permission.
 
 #### One-bar FL Studio verification (manual)
 
 1. Use an empty, unsaved pattern and an instrument channel. Start a live
-   **Enable MIDI** session with a phone pad layout. In FL Studio's MIDI
-   settings, select **OpenController MIDI** under **Input** and enable it.
+   **Enable MIDI** session with **Piano** and enable the matching input in FL Studio.
 2. Set **Global Snap** to **None**. Record **Notes** into the Piano roll with
    step-sequencer recording disabled.
 3. Within one bar, play eight quick, separate taps on one pad, then press
@@ -210,7 +194,7 @@ not needed for MIDI. Neither mode configures IAC or other system MIDI routes.
    releases produce note offs: notes should end, not extend through the rest
    of the pattern or stay held.
 4. Outside the take, hold a pad and use **Stop** or disconnect the phone.
-   Verify the held note stops and the source is removed. Discard the unsaved
+   Verify the held note stops and the desktop closes its output. Discard the unsaved
    pattern. Preview and the CLI readiness check do not replace this live test.
 
 ### Native GUI downloads

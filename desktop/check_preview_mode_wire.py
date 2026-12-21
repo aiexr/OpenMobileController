@@ -12,12 +12,13 @@ from open_controller import MIDI_PAD_OFFSETS
 def check(scenarios: list[dict[str, str]]) -> None:
     expected = {
         "keyboard": "D released",
-        "midi": f"MIDI preview: note {43 + MIDI_PAD_OFFSETS['KeyD']} off",
+        "midi": "MIDI preview: note 36 off",
+        "legacy_midi": f"MIDI preview: note {43 + MIDI_PAD_OFFSETS['KeyD']} off",
         "trackpad": "Scroll: 2, -4",
         "tablet": "Position: 0, 9999",
         "gamepad": "Gamepad preview: Right stick X -32767, Y 4",
     }
-    wanted = {("auto", mode) for mode in expected if mode != "midi"} | {
+    wanted = {("auto", mode) for mode in expected if mode != "legacy_midi"} | {
         (mode, None) for mode in expected
     }
     assert len(scenarios) == len(wanted)
@@ -25,7 +26,7 @@ def check(scenarios: list[dict[str, str]]) -> None:
     for case in scenarios:
         mode = case["mode"]
         detected = case.get("detected")
-        session = gui.DesktopSession(live=False, manual=True, mode=mode, midi_settings=(43, 5, 70))
+        session = gui.DesktopSession(live=False, manual=True, mode=mode.removeprefix("legacy_"), midi_settings=(43, 5, 70))
         connection = mock.MagicMock()
         connection.__enter__.return_value = connection
 
@@ -45,6 +46,7 @@ def check(scenarios: list[dict[str, str]]) -> None:
             mock.patch.object(gui, "connect", return_value=connection),
             mock.patch.object(gui, "live_keyboard", side_effect=forbidden),
             mock.patch.object(gui, "live_pointer_output", side_effect=forbidden),
+            mock.patch.object(gui, "windows_midi", side_effect=forbidden),
             mock.patch.object(gui, "mac_midi", side_effect=forbidden),
             mock.patch.object(gui.gamepad, "linux_gamepad", side_effect=forbidden),
         ):

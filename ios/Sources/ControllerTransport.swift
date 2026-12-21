@@ -100,6 +100,7 @@ final class ControllerTransport {
         case .keyboard: return "Waiting for USB companion"
         case .trackpad: return "Connect desktop in Trackpad mode"
         case .tablet: return "Connect desktop in Tablet mode"
+        case .midi: return "Connect desktop in MIDI mode"
         case .gamepad: return "Connect desktop in Gamepad mode"
         }
     }
@@ -129,7 +130,7 @@ final class ControllerTransport {
         switch mode {
         case .keyboard: return !mouse
         case .trackpad, .tablet: return mouse
-        case .gamepad: return false
+        case .gamepad, .midi: return false
         }
     }
 
@@ -153,6 +154,10 @@ final class ControllerTransport {
     private func flushHover() {
         guard mode == .tablet, connected, let frame = hover.takeIfReady(pendingSends: pendingSends) else { return }
         emit(frame.wire)
+    }
+
+    func midiNote(_ instrument: MIDIInstrument, note: Int, down: Bool) {
+        if mode == .midi { emit(instrument.wire(note: note, down: down)) }
     }
 
     func gamepadFrame(_ frame: GamepadFrame) {

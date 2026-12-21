@@ -1,11 +1,12 @@
-"""CoreMIDI routing and cleanup without a real DAW or output events."""
+"""Windows MIDI and CoreMIDI routing and cleanup without a real DAW or output events."""
 from contextlib import redirect_stderr, redirect_stdout
 import ctypes
 from io import StringIO
 import unittest
 from unittest.mock import Mock, call, patch
 
-from open_controller import ProtocolError, mac_midi, main, midi_note_word, run_session
+from open_controller import ProtocolError, mac_midi, main, midi_note_word, run_session, windows_midi, windows_midi_ports
+from open_controller_gui import DesktopSession
 from test_open_controller import Connection
 
 
@@ -31,6 +32,87 @@ class MidiTests(unittest.TestCase):
                             main([mode, f"--midi-{field}", value])
                         self.assertEqual(caught.exception.code, 2)
                         self.assertIn(f"MIDI {field} must be", error.getvalue())
+
+    def test_tagged_instrument_uses_absolute_pitches_and_releases_on_reset_and_eof(self):
+        self.assertEqual(midi_note_word("Piano60", True, 101, 1, 100), 0x20903C64)
+        self.assertEqual(midi_note_word("Drum36", False, 48, 2, 100), 0x20812400)
+        emit = Mock()
+        conn = Connection([b"OK mi", b"di\nD Piano0\nD Piano0\nD Piano127\nP\nR\nD Drum36\n"])
+        run_session(conn, "012345", emit, midi=True)
+        self.assertEqual(emit.call_args_list, [
+            call("Piano0", True), call("Piano127", True), call("Piano127", False),
+            call("Piano0", False), call("Drum36", True), call("Drum36", False),
+        ])
+
+    def test_keyboard_and_midi_cannot_be_mixed(self):
+        for midi, data in [(False, b"OK midi\nD Piano60\n"), (False, b"OK\nD Drum36\n"),
+                           (True, b"OK\nD Piano60\n"), (True, b"OK midi\nD KeyA\n")]:
+            emit = Mock()
+            with self.subTest(data=data), self.assertRaises(ProtocolError):
+                run_session(Connection([data]), "012345", emit, midi=midi)
+            emit.assert_not_called()
+
+    def test_invalid_note_releases_chord(self):
+        for bad in (b"Piano128", b"Drum-1", b"Drum01", b"Piano60 ", b"Piano", b"Drum255"):
+            emit = Mock()
+            with self.subTest(bad=bad), self.assertRaises(ProtocolError):
+                run_session(Connection([b"OK midi\nD Piano60\nD " + bad + b"\n"]), "012345", emit, midi=True)
+            self.assertEqual(emit.call_args_list, [call("Piano60", True), call("Piano60", False)])
+
+
+class WindowsMIDITests(unittest.TestCase):
+    def setUp(self):
+        self.api = api = Mock()
+        self.names = ["Microsoft GS Wavetable Synth", "FL loop"]
+        for patcher in (
+            patch("open_controller.platform.system", return_value="Windows"),
+            patch("open_controller.ctypes.WinDLL", create=True, return_value=api),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        def caps(index, pointer, size):
+            pointer._obj.name = self.names[index]
+            return 0
+
+        api.midiOutGetNumDevs.return_value = len(self.names)
+        api.midiOutGetDevCapsW.side_effect = caps
+        api.midiOutOpen.return_value = api.midiOutShortMsg.return_value = api.midiOutClose.return_value = 0
+
+    def test_live_windows_session_routes_chord_and_drums_to_selected_port(self):
+        session = DesktopSession(live=True, manual=True, mode="midi", midi_settings=(101, 3, 90),
+                                 midi_port=(1, "FL loop"))
+        with patch("open_controller_gui.connect") as connect:
+            conn = connect.return_value.__enter__.return_value
+            conn.recv.side_effect = [b"OK midi\nD Piano60\nD Piano64\nR\nD Drum36\n", b""]
+            session.run("012345")
+        handle = self.api.midiOutOpen.call_args.args[0]._obj
+        self.assertEqual(self.api.midiOutOpen.call_args.args[1:], (1, 0, 0, 0))
+        self.assertEqual(self.api.midiOutShortMsg.call_args_list, [
+            call(handle, word) for word in (0x5A3C92, 0x5A4092, 0x4082, 0x3C82, 0x5A2492, 0x2482)
+        ])
+        self.api.midiOutClose.assert_called_once_with(handle)
+
+    def test_missing_or_reassigned_port_does_not_send(self):
+        self.assertEqual(windows_midi_ports(), dict(enumerate(self.names)))
+        for port in (None, (1, "Other"), (2, "FL loop")):
+            with self.assertRaises(OSError), windows_midi(0, 1, 100, port):
+                self.fail("Unexpected output")
+        self.api.midiOutOpen.assert_not_called()
+
+    def test_synth_uses_percussion_channel_and_closes_on_send_failure(self):
+        self.api.midiOutShortMsg.return_value = 4
+        with self.assertRaisesRegex(OSError, "send"), windows_midi(0, 1, 100, (0, self.names[0])) as emit:
+            emit("Drum36", True)
+        self.assertEqual(self.api.midiOutShortMsg.call_args.args[1], 0x642499)
+        self.api.midiOutClose.assert_called_once()
+
+    def test_cli_probe_opens_chosen_port_without_sending(self):
+        with redirect_stdout(StringIO()):
+            self.assertEqual(main(["--check-midi", "--midi-port", "1"]), 0)
+        self.api.midiOutOpen.assert_called_once()
+        self.api.midiOutShortMsg.assert_not_called()
+        self.api.midiOutClose.assert_called_once()
 
 
 class CoreMIDITests(unittest.TestCase):

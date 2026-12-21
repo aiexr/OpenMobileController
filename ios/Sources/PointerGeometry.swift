@@ -2,11 +2,11 @@ import Foundation
 import CoreGraphics
 
 enum PointerMode: Equatable {
-    case keyboard, trackpad, tablet, gamepad
+    case keyboard, trackpad, tablet, gamepad, midi
 
     var protocolName: String {
         switch self {
-        case .keyboard: return "OC1"
+        case .keyboard, .midi: return "OC1"
         case .trackpad, .tablet: return "OC2"
         case .gamepad: return "OCG"
         }
@@ -20,6 +20,7 @@ enum PointerMode: Equatable {
         case .trackpad: return "trackpad"
         case .tablet: return "tablet"
         case .gamepad: return "gamepad"
+        case .midi: return "midi"
         }
     }
 
@@ -30,7 +31,8 @@ enum PointerMode: Equatable {
     func pairing(_ received: Data, code: String) -> Pairing {
         let exact = Data(greeting(code: code).utf8)
         let auto = Data("OCA \(code)\n".utf8)
-        if received == exact { return .accepted("OK\n") }
+        // A keyboard receiver must reject a MIDI stream before the first note.
+        if received == exact { return .accepted(self == .midi ? "OK midi\n" : "OK\n") }
         if received == auto { return .accepted("OK \(previewName)\n") }
         return exact.starts(with: received) || auto.starts(with: received) ? .waiting : .rejected
     }

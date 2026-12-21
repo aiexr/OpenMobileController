@@ -87,8 +87,9 @@ class Widget:
         if "!disabled" in changes:
             self.disabled = False
 
-    def configure(self, *, text):
+    def configure(self, *, text=None, **options):
         self.text = text
+        self.options.update(options)
 
     def click(self):
         assert not self.disabled and getattr(self, "visible", True), self.text
@@ -132,7 +133,7 @@ class Root:
         self.closed = True
 
 
-def test_archive(archive: Path, host="Linux", *, use_trackpad=False):
+def test_archive(archive: Path, host="Linux", *, use_trackpad=False, use_midi=False):
     tablet, trackpad = SyntheticPhone("tablet"), SyntheticPhone("trackpad")
     gamepad = SyntheticPhone("gamepad")
     # A separate preview, then another explicit Test Input after setup.
@@ -141,10 +142,12 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False):
         "Windows": ("Keyboard", "OC1", b"D KeyF\n", "F pressed"),
         "Darwin": ("Tablet", "OC2", b"A 42 13\n", "Position: 42, 13"),
     }[host]
+    if use_midi:
+        selected, protocol, frame, expected = "MIDI", "OC1", b"D Piano60\n", "MIDI preview: note 60 on"
     if use_trackpad:
         selected, protocol, frame, expected = "Trackpad", "OC2", b"M 1 2\n", "Move: 1, 2"
     preview = gamepad if host == "Linux" else SyntheticPhone(selected.lower())
-    explicit = SyntheticPhone(selected.lower(), protocol)
+    explicit = SyntheticPhone(selected.lower(), protocol, reply=b"OK midi\n" if use_midi else None)
     available = deque([tablet, trackpad, gamepad])
     if host != "Linux":
         available.append(preview)
@@ -247,6 +250,11 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False):
         assert gamepad.started == [b"OCA 024681\n"]
         assert preview.started == [b"OCA 024681\n"]
         assert not explicit.started and len(available) == 1
+        if use_midi:
+            assert root.find("Preview MIDI") is test
+            if host == "Windows":
+                play.click()
+                assert root.has("Choose a MIDI output") and not explicit.started
         # Retest the detected mode explicitly without typing a new code.
         test.click()
         root.until(lambda: bool(explicit.started))
@@ -259,7 +267,13 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False):
         root.close()
         assert root.closed
 
-    launch_monitor(archive, host, flow, connect)
+    if use_midi and host == "Windows":
+        with patch("ctypes.WinDLL", create=True) as winmm:
+            winmm.return_value.midiOutGetNumDevs.return_value = 0
+            launch_monitor(archive, host, flow, connect)
+            winmm.return_value.midiOutOpen.assert_not_called()
+    else:
+        launch_monitor(archive, host, flow, connect)
 
 
 def test_keyboard_retry(archive: Path, host: str):
@@ -396,4 +410,6 @@ if __name__ == "__main__":
         test_keyboard_retry(Path(sys.argv[1]).resolve(), host)
         test_profile(Path(sys.argv[1]).resolve(), host)
     test_archive(Path(sys.argv[1]).resolve(), "Windows", use_trackpad=True)
+    for host in ("Windows", "Darwin"):
+        test_archive(Path(sys.argv[1]).resolve(), host, use_midi=True)
     print("Packaged monitor: offline demo and Stop; synthetic USB mode discovery, input, layout switch, reconnect, and Stop passed.")

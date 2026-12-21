@@ -1,6 +1,6 @@
 # iOS controller
 
-OpenController sends button presses from an iPhone or iPad to the desktop companion. Choose a keyboard layout, Trackpad, Tablet, or Gamepad from the layout menu. The keyboard layouts use these keys:
+OpenController sends button presses from an iPhone or iPad to the desktop companion. Choose a keyboard layout, Trackpad, Tablet, Gamepad or MIDI from the layout menu. The keyboard layouts use these keys:
 
 | Layout | Keys |
 | --- | --- |
@@ -24,6 +24,15 @@ xcodebuild -project OpenController.xcodeproj -scheme OpenController \
   ALWAYS_SEARCH_USER_PATHS=NO build
 ```
 
+## MIDI
+
+Choose **MIDI** in the layout menu, then [connect the desktop app](../desktop/README.md#midi-in-fl-studio). You can switch instruments while playing.
+
+- **Piano** starts at middle C (C5 in FL Studio, MIDI note 60). Play chords or slide between keys. Tap **− Oct** or **+ Oct** to move a full octave at a time.
+- **Drums** starts at 4 × 4. Tap the grid size to set **Rows** and **Columns** independently from 1 to 8. **Note 36** changes the first pad’s pitch. The app remembers your grid and starting note.
+
+Changing instruments, octaves or drum settings releases any notes you’re holding.
+
 ## Top bar
 
 Tap the left arrow or swipe the top bar left to hide it. Tap **Show controls** or swipe it right to bring the bar back. Tap the USB status to open connection options, or tap the pairing code to copy it directly, even while disconnected.
@@ -33,7 +42,7 @@ Tap the left arrow or swipe the top bar left to hide it. Tap **Show controls** o
 1. Connect the unlocked device by USB and trust the computer if prompted.
 2. Keep the app in the foreground. If the status is **Paused** or **USB Error**, open the connection menu and choose **Connect** or **Retry** to listen on device loopback port `47823`.
 3. While **Waiting**, choose **Connect Desktop…** for setup instructions for the current layout. In the [desktop app](../desktop/README.md#desktop-app), enter the six-digit code shown on the phone. If both builds support **Follow iPhone**, click **Test Input** to preview the current mode. After switching modes on the phone, click **Test Input** again to reuse the code.
-4. For live output or older builds, select the matching desktop mode explicitly. MIDI uses a keyboard layout on the phone. The code changes when the app session restarts. Input is sent only once the status shows **Connected**.
+4. For live output or older builds, select the matching desktop mode explicitly. The code changes when the app session restarts. Input is sent only once the status shows **Connected**.
 
 [Gamepad](../docs/gamepad.md) supports preview on Mac, Windows, and Linux. On Linux, click **Stop**, re-enter the code, and click **Enable Gamepad** to play. Live output requires write access to `/dev/uinput`.
 
@@ -89,6 +98,9 @@ From the repository root on a Mac with Swift and Python 3.10 or newer as `python
 
 ```sh
 ./ios/Tests/check-preview-mode-wire.sh
+out="$(mktemp -d)"
+swiftc ios/Sources/MIDIGeometry.swift ios/Tests/MIDIGeometryTests.swift -o "$out/midi-tests"
+"$out/midi-tests"
 ```
 
 The check pairs the Swift phone modes with the Python desktop's preview

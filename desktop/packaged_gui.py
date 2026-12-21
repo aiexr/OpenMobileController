@@ -14,13 +14,14 @@ def check_packaged_window(root, ttk, host: str) -> None:
             yield from walk(child)
 
     widgets = list(walk(root))
-    pickers = [widget for widget in widgets if isinstance(widget, ttk.Combobox)]
+    pickers = [widget for widget in widgets if isinstance(widget, ttk.Combobox)
+               and "Keyboard" in root.tk.splitlist(widget.cget("values"))]
     if len(pickers) != 1:
         raise RuntimeError("The desktop mode picker did not initialize.")
     picker = pickers[0]
     allowed = tuple(root.tk.splitlist(picker.cget("values")))
     expected = {
-        "Windows": ("Follow iPhone", "Keyboard", "Trackpad", "Tablet", "Gamepad"),
+        "Windows": ("Follow iPhone", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad"),
         "Linux": ("Follow iPhone", "Keyboard", "Trackpad", "Gamepad"),
         "Darwin": ("Follow iPhone", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad"),
     }[host]

@@ -46,7 +46,8 @@ class DesktopSessionTests(TestCase):
         session = gui.DesktopSession(live=False, manual=True)
         conn = mock.MagicMock()
         conn.__enter__.return_value = conn
-        def protocol(_conn, _token, emit, *, on_paired):
+        def protocol(_conn, _token, emit, *, on_paired, midi):
+            self.assertFalse(midi)
             on_paired()
             emit("KeyD", True)
         with (
@@ -60,6 +61,7 @@ class DesktopSessionTests(TestCase):
 
     def test_follow_phone_pairs_once_and_routes_all_modes_without_live_output(self):
         examples = {
+            "midi": (b"D Piano60\n", "MIDI preview: note 60 off"),
             "keyboard": (b"D KeyD\n", "D released"),
             "trackpad": (b"M 3 -4\n", "Move: 3, -4"),
             "tablet": (b"A 7 8\n", "Position: 7, 8"),
@@ -244,6 +246,7 @@ class DesktopSessionTests(TestCase):
         source = mock.MagicMock()
         emit = source.__enter__.return_value
         with (
+            mock.patch.object(gui.platform, "system", return_value="Darwin"),
             mock.patch.object(gui, "mac_midi", return_value=source) as midi,
             mock.patch.object(gui, "connect", return_value=conn),
         ):
@@ -260,6 +263,7 @@ class DesktopSessionTests(TestCase):
         session = gui.DesktopSession(live=True, manual=True, mode="midi")
         error = gui.CoreMIDIError("CoreMIDI initialization (client creation) failed (OSStatus -10833).")
         with (
+            mock.patch.object(gui.platform, "system", return_value="Darwin"),
             mock.patch.object(gui, "mac_midi", side_effect=error),
             mock.patch.object(gui, "connect", side_effect=AssertionError("should not connect after MIDI failure")),
         ):
@@ -283,7 +287,8 @@ class DesktopSessionTests(TestCase):
         def keyboard():
             yield lambda key, down: posted.append((key, down))
 
-        def protocol(_conn, _token, emit, *, on_paired):
+        def protocol(_conn, _token, emit, *, on_paired, midi):
+            self.assertFalse(midi)
             on_paired()
             emit("KeyD", True)
             emit("KeyF", True)
@@ -352,7 +357,7 @@ class DesktopSessionTests(TestCase):
 
     def test_usb_helper_response_does_not_confirm_phone_pairing(self):
         for desktop_mode, phone_mode in (
-            ("keyboard", "a button layout"), ("midi", "a button layout"), ("gamepad", "Gamepad"),
+            ("keyboard", "a button layout"), ("midi", "MIDI or a button layout"), ("gamepad", "Gamepad"),
         ):
             with self.subTest(mode=desktop_mode):
                 session = gui.DesktopSession(live=False, manual=True, mode=desktop_mode)

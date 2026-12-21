@@ -18,6 +18,7 @@ DEFAULT_PORT = 47823
 MAX_FRAME = 24  # Bytes, excluding LF.
 PAIR_TIMEOUT = 5.0
 PHYSICAL_KEY = re.compile(rb"(?:Key[A-Z]|Space)")
+MIDI_KEY = re.compile(rb"(?:Piano|Drum)(?:0|[1-9][0-9]?|1[01][0-9]|12[0-7])")
 PAIR_TOKEN = re.compile(r"[0-9]{6}")
 
 # Physical keyboard positions, rather than characters in the current layout.
@@ -102,23 +103,29 @@ class Keys:
 
 
 def run_session(
-    connection: socket.socket, token: str, emit: Emit, *, idle_timeout: float = 15.0, on_paired: Callable[[], None] | None = None,
+    connection: socket.socket, token: str, emit: Emit, *, midi: bool = False,
+    idle_timeout: float = 15.0, on_paired: Callable[[], None] | None = None,
 ) -> None:
     if not PAIR_TOKEN.fullmatch(token):
         raise ValueError("Pairing code must contain exactly six digits.")
     reader = Frames(connection)
     connection.settimeout(PAIR_TIMEOUT)
     connection.sendall(f"OC1 {token}\n".encode("ascii"))
-    if reader.read(PAIR_TIMEOUT) != b"OK":
-        raise ProtocolError("Pairing rejected; check the code shown on the phone.")
+    reply = reader.read(PAIR_TIMEOUT)
+    # Older pad layouts still use bare OK and physical keys in desktop MIDI mode.
+    instrument = midi and reply == b"OK midi"
+    if reply != b"OK" and not instrument:
+        raise ProtocolError("Pairing rejected; check the code and layout shown on the phone.")
     if on_paired is not None:
         on_paired()
-    read_keyboard_frames(reader.read, emit, idle_timeout=idle_timeout)
+    read_keyboard_frames(reader.read, emit, idle_timeout=idle_timeout, instrument=instrument)
 
 
 def read_keyboard_frames(
     read: Callable[[float], bytes | None], emit: Emit, *, idle_timeout: float = 15.0,
+    instrument: bool = False,
 ) -> None:
+    pattern = MIDI_KEY if instrument else PHYSICAL_KEY
     keys = Keys(emit)
     try:
         while (frame := read(idle_timeout)) is not None:
@@ -128,7 +135,7 @@ def read_keyboard_frames(
                 keys.release()
                 continue
             action, separator, payload = frame.partition(b" ")
-            if not separator or action not in (b"D", b"U") or not PHYSICAL_KEY.fullmatch(payload):
+            if not separator or action not in (b"D", b"U") or not pattern.fullmatch(payload):
                 raise ProtocolError("Invalid input frame from the phone.")
             key = payload.decode("ascii")
             if action == b"D":
@@ -594,10 +601,21 @@ def validate_midi_settings(base: int, channel: int, velocity: int) -> None:
         raise ValueError("MIDI velocity must be 1–127.")
 
 
+def midi_note(key: str, base: int) -> int:
+    if key in MIDI_PAD_OFFSETS:
+        return base + MIDI_PAD_OFFSETS[key]
+    # The instrument frame reader already validated the prefix and pitch.
+    return int(key[5:] if key.startswith("Piano") else key[4:])
+
+
+def midi_message(key: str, down: bool, base: int, channel: int, velocity: int) -> bytes:
+    status = (0x90 if down else 0x80) | (channel - 1)
+    return bytes((status, midi_note(key, base), velocity if down else 0))
+
+
 def midi_note_word(key: str, down: bool, base: int, channel: int, velocity: int) -> int:
     """Encode one MIDI 1.0 channel-voice UMP word, group 0."""
-    status = (0x90 if down else 0x80) | (channel - 1)
-    return (0x2 << 28) | (status << 16) | ((base + MIDI_PAD_OFFSETS[key]) << 8) | (velocity if down else 0)
+    return (0x2 << 28) | int.from_bytes(midi_message(key, down, base, channel, velocity), "big")
 
 
 @contextmanager
@@ -605,7 +623,7 @@ def mac_midi(
     base: int, channel: int, velocity: int, *, name: str = "OpenController MIDI",
 ) -> Iterator[Emit]:
     if platform.system() != "Darwin":
-        raise OSError("Live MIDI output is available on macOS only.")
+        raise OSError("CoreMIDI requires macOS. For Windows MIDI, select a MIDI output.")
     validate_midi_settings(base, channel, velocity)
     u32, i32, u64, ptr = ctypes.c_uint32, ctypes.c_int32, ctypes.c_uint64, ctypes.c_void_p
     u32p = ctypes.POINTER(u32)
@@ -671,6 +689,71 @@ def mac_midi(
         yield emit
 
 
+class _MIDIOutCapsW(ctypes.Structure):
+    _fields_ = [
+        ("manufacturer", ctypes.c_uint16), ("product", ctypes.c_uint16),
+        ("version", ctypes.c_uint32), ("name", ctypes.c_wchar * 32),
+        ("technology", ctypes.c_uint16), ("voices", ctypes.c_uint16),
+        ("notes", ctypes.c_uint16), ("channels", ctypes.c_uint16),
+        ("support", ctypes.c_uint32),
+    ]
+
+
+def _winmm():
+    if platform.system() != "Windows":
+        raise OSError("Windows MIDI outputs require Windows.")
+    api = ctypes.WinDLL("winmm")
+    uint, size, handle = ctypes.c_uint32, ctypes.c_size_t, ctypes.c_void_p
+    for fn, args in (
+        (api.midiOutGetNumDevs, []),
+        (api.midiOutGetDevCapsW, [size, ctypes.POINTER(_MIDIOutCapsW), uint]),
+        (api.midiOutOpen, [ctypes.POINTER(handle), uint, size, size, uint]),
+        (api.midiOutShortMsg, [handle, uint]),
+        (api.midiOutClose, [handle]),
+    ):
+        fn.argtypes, fn.restype = args, uint
+    return api
+
+
+def windows_midi_ports() -> dict[int, str]:
+    api = _winmm()
+    ports = {}
+    for index in range(api.midiOutGetNumDevs()):
+        caps = _MIDIOutCapsW()
+        if api.midiOutGetDevCapsW(index, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
+            ports[index] = caps.name
+    return ports
+
+
+@contextmanager
+def windows_midi(
+    base: int, channel: int, velocity: int, port: tuple[int, str] | None,
+) -> Iterator[Emit]:
+    validate_midi_settings(base, channel, velocity)
+    if port is None or windows_midi_ports().get(port[0]) != port[1]:
+        raise OSError("Select a Windows MIDI output. Refresh the list if your port changed.")
+    index, name = port
+    api = _winmm()
+    handle = ctypes.c_void_p()
+
+    def check(code: int, action: str) -> None:
+        if code:
+            raise OSError(f"Windows MIDI {action} failed for {name} (WinMM error {code}).")
+
+    def emit(key: str, down: bool) -> None:
+        # The built-in GM synth uses channel 10 for percussion. DAWs use the
+        # selected channel for both layouts so a single FL input can receive both.
+        percussion = name == "Microsoft GS Wavetable Synth" and key.startswith("Drum")
+        message = midi_message(key, down, base, 10 if percussion else channel, velocity)
+        check(api.midiOutShortMsg(handle, int.from_bytes(message, "little")), "send")
+
+    check(api.midiOutOpen(ctypes.byref(handle), index, 0, 0, 0), "open")
+    try:
+        yield emit
+    finally:
+        check(api.midiOutClose(handle), "close")
+
+
 def mac_input_access_status() -> bool:
     """Query event-posting access without prompting or changing system state."""
     cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
@@ -697,8 +780,10 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--emit-keys", action="store_true", help="Opt into real local input on supported hosts.")
     mode.add_argument("--emit-pointer", choices=("trackpad", "tablet"), help="Opt into live local pointer output on macOS, Windows or Linux (Trackpad only on Linux).")
     mode.add_argument("--pointer", choices=("trackpad", "tablet"), help="Preview an OC2 pointer session without emitting OS input.")
-    mode.add_argument("--emit-midi", action="store_true", help="Route OC1 pad presses to the OpenController MIDI source (macOS).")
-    mode.add_argument("--check-midi", action="store_true", help="Check macOS CoreMIDI source creation and cleanup without sending notes or connecting to the phone.")
+    mode.add_argument("--emit-midi", action="store_true", help="Send notes to CoreMIDI on macOS or a Windows MIDI output.")
+    mode.add_argument("--list-midi-ports", action="store_true", help="List Windows MIDI outputs.")
+    parser.add_argument("--midi-port", type=int, help="Windows output index from --list-midi-ports.")
+    mode.add_argument("--check-midi", action="store_true", help="Check MIDI output setup and cleanup without sending notes or connecting to the phone.")
     base, channel, velocity = DEFAULT_MIDI_SETTINGS
     parser.add_argument("--midi-base", type=int, default=base, help=f"Note number for the Q pad, 0–{MIDI_BASE_MAX} (default: {base}).")
     parser.add_argument("--midi-channel", type=int, default=channel, help=f"MIDI channel, 1–16 (default: {channel}).")
@@ -718,11 +803,28 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             parser.error(str(exc))
 
+    if args.midi_port is not None and (platform.system() != "Windows" or not (args.emit_midi or args.check_midi)):
+        parser.error("--midi-port requires --emit-midi or --check-midi on Windows")
+
     try:
+        if args.list_midi_ports:
+            for index, label in windows_midi_ports().items():
+                print(f"{index}: {label}")
+            return 0
+        if args.emit_midi or args.check_midi:
+            if platform.system() == "Windows":
+                ports = windows_midi_ports()
+                if args.midi_port not in ports:
+                    parser.error("Choose --midi-port INDEX from --list-midi-ports.")
+                output = windows_midi(*midi_settings, (args.midi_port, ports[args.midi_port]))
+                description = f"Windows MIDI output {ports[args.midi_port]}"
+            else:
+                output = mac_midi(*midi_settings)
+                description = "CoreMIDI"
         if args.check_midi:
-            with mac_midi(*midi_settings):
+            with output:
                 pass  # Exercise source setup and disposal, not note delivery.
-            print("CoreMIDI ready: temporary OpenController MIDI source created and removed. "
+            print(f"{description} ready: MIDI output opened and closed. "
                   "No notes sent; phone and DAW delivery were not tested.")
             return 0
         pointer_output = live_pointer_output(args.emit_pointer) if args.emit_pointer else None
@@ -737,8 +839,8 @@ def main(argv: list[str] | None = None) -> int:
                 emit = cleanup.enter_context(live_keyboard())
                 print("Live local keyboard input enabled. Press Ctrl+C to stop.", file=sys.stderr)
             elif args.emit_midi:
-                emit = cleanup.enter_context(mac_midi(*midi_settings))
-                print("CoreMIDI source open. Select OpenController MIDI in your DAW. Press Ctrl+C to stop.", file=sys.stderr)
+                emit = cleanup.enter_context(output)
+                print(f"{description} open. Press Ctrl+C to stop.", file=sys.stderr)
             conn = cleanup.enter_context(socket.create_connection((LOOPBACK, args.port), timeout=PAIR_TIMEOUT))
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             pointer_mode = args.pointer or args.emit_pointer
@@ -750,7 +852,7 @@ def main(argv: list[str] | None = None) -> int:
                     pointer = lambda op, x, y: print(f"{op} {x} {y}", flush=True)
                 run_pointer_session(conn, token, pointer_mode, pointer, idle_timeout=args.idle_timeout)
             else:
-                run_session(conn, token, emit, idle_timeout=args.idle_timeout)
+                run_session(conn, token, emit, midi=args.emit_midi, idle_timeout=args.idle_timeout)
     except KeyboardInterrupt:
         return 130
     except (EOFError, getpass.GetPassWarning):
