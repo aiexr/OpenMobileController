@@ -100,29 +100,47 @@ jobs:
           HOST: ${{ runner.os }}
         run: |
           cp desktop/README.md bundle/Desktop.md
-          cp LICENSE bundle/LICENSE
-          cp COPYING.GPL bundle/COPYING.GPL
+          python desktop/package_notices.py bundle
           git rev-parse HEAD > bundle/BuildCommit.txt
           mkdir -p release
           if [[ "$HOST" == "Windows" ]]; then
             cp bundle/OpenMobileController.exe release/OpenMobileController-Windows-x64.exe
-            cp bundle/{Desktop.md,LICENSE,COPYING.GPL,BuildCommit.txt} release/
+            cp -R bundle/licenses release/
+            cp bundle/{Desktop.md,LICENSE,COPYING.GPL,THIRD_PARTY_NOTICES.md,BuildCommit.txt} release/
           elif [[ "$HOST" == "Linux" ]]; then
-            tar -czf release/OpenMobileController-Linux-x64.tar.gz -C bundle OpenMobileController Desktop.md LICENSE COPYING.GPL BuildCommit.txt
+            tar -czf release/OpenMobileController-Linux-x64.tar.gz -C bundle OpenMobileController Desktop.md LICENSE COPYING.GPL THIRD_PARTY_NOTICES.md licenses BuildCommit.txt
           else
             test -d bundle/OpenMobileController.app/Contents/MacOS
             codesign --verify --deep --strict bundle/OpenMobileController.app
             mkdir -p release/macos-staging
             ditto bundle/OpenMobileController.app release/macos-staging/OpenMobileController.app
+            cp -R bundle/licenses release/macos-staging/
             ln -s /Applications release/macos-staging/Applications
-            cp bundle/{Desktop.md,LICENSE,COPYING.GPL,BuildCommit.txt} release/macos-staging/
+            cp bundle/{Desktop.md,LICENSE,COPYING.GPL,THIRD_PARTY_NOTICES.md,BuildCommit.txt} release/macos-staging/
             hdiutil create -volname OpenMobileController -srcfolder release/macos-staging \
               -format UDZO release/OpenMobileController-macOS-arm64.dmg
             hdiutil verify release/OpenMobileController-macOS-arm64.dmg
             rm -rf release/macos-staging
           fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: open-mobile-controller-${{ matrix.artifact }}
-          path: release/*
-          if-no-files-found: error
+      # Build and verify these packages on the runner only. Artifacts from a
+      # private repo can become downloadable when the repo goes public.
+      - name: Verify notices and source revision
+        env:
+          HOST: ${{ runner.os }}
+        run: |
+          if [[ "$HOST" == "Linux" ]]; then
+            mkdir -p inspected
+            tar -xzf release/OpenMobileController-Linux-x64.tar.gz -C inspected
+            test -s inspected/licenses/linux/inventory.tsv
+            package=inspected
+          elif [[ "$HOST" == "macOS" ]]; then
+            package="$RUNNER_TEMP/omc-readonly"
+            hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$package" release/OpenMobileController-macOS-arm64.dmg
+            trap 'hdiutil detach "$package"' EXIT
+          else
+            package=release
+          fi
+          test "$(cat "$package/BuildCommit.txt")" = "$GITHUB_SHA"
+          for file in LICENSE COPYING.GPL THIRD_PARTY_NOTICES.md licenses/*.txt; do
+            cmp "$file" "$package/$file"
+          done

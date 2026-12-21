@@ -41,12 +41,19 @@ python3 -m unittest discover -s desktop -v
 
 <img src="../docs/media/desktop-macos.png" width="470" alt="OpenMobileController on Mac with Follow iPhone selected">
 
-Open the **OpenMobileController** desktop app. If you're running the source instead,
-use a Python installation with Tk:
+On GitHub, choose **Code → Download ZIP** and extract the folder. Open a terminal
+in the folder that contains this project's main README.
+
+Install Python 3.10 or newer with Tk and the USB helper `iproxy`. On Mac,
+run `brew install libusbmuxd`. On Ubuntu, run
+`sudo apt install python3-tk libusbmuxd-tools`. On Windows, install Python with
+Tcl/Tk and put `iproxy.exe` on your PATH. Then launch the companion.
 
 ```sh
 python3 desktop/open_controller_gui.py
 ```
+
+On Windows, use `py -3 desktop/open_controller_gui.py`.
 
 1. Plug in and unlock your iPhone, then open OpenMobileController on it.
 2. Select **Keyboard**, **Gamepad** (experimental), **Trackpad**,
@@ -58,8 +65,7 @@ python3 desktop/open_controller_gui.py
    input, or **Enable** to send live input in the selected mode.
 4. Use **Stop** or unplug to release any input OpenMobileController was holding.
 
-The desktop app starts and stops `iproxy` automatically if installed. On macOS,
-`brew install libusbmuxd` installs it. If you've started `iproxy` yourself on
+The desktop app starts and stops `iproxy` automatically. If you've started `iproxy` yourself on
 port 47823, select **Options → Use existing USB helper**. Windows and Linux need a working
 local `iproxy` setup or manual forwarding. The app won't install drivers, change
 permissions on its own, or listen on your network.
@@ -150,19 +156,15 @@ graphical session. Linux key output from the portable CLI still needs evdev and
 existing uinput access. The phone still needs the separate USB forwarding step;
 neither package includes iproxy. The desktop app starts it when it is installed.
 
-The manually triggered **OpenMobileController desktop builds** workflow produces
-`OpenMobileController-Windows-x64.exe`, `OpenMobileController-Linux-x64.tar.gz`, and
-`OpenMobileController-macOS-arm64.dmg` (containing `OpenMobileController.app`), and tests the
-portable archives. The macOS app is ad-hoc signed, not notarized; Gatekeeper
-may still block it until you explicitly allow that app. These are not
-installers and do not establish compatibility with all OS versions or
-architectures. Hosted smoke checks on Windows and Linux do not verify physical
-USB, permission prompts, or input delivery; macOS GUI startup needs a hands-on
-check in a logged-in desktop session.
+The **OpenMobileController desktop builds** workflow checks native packages
+on Windows, Linux and Mac. It verifies the source revision and
+[third-party notices](../THIRD_PARTY_NOTICES.md) inside each package, then
+discards the builds. The Mac build is ad-hoc signed and lacks notarization.
+Keep Gatekeeper enabled.
 
 ### MIDI in FL Studio
 
-Use the current iOS and desktop source builds for Piano and Drums. Connect over USB [as above](#desktop-app) and choose **MIDI** on both devices. **Preview MIDI** shows note numbers without playing them. If you preview first, click **Stop** and re-enter the code.
+Connect over USB [as above](#desktop-app) and choose **MIDI** on both devices. **Preview MIDI** shows note numbers without playing them. If you preview first, click **Stop** and re-enter the code.
 
 1. On **Windows**, create a virtual MIDI port called `OpenMobileController` in a utility such as [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html). Keep it running. Click **Refresh** in OpenMobileController and select that port. On **Mac**, the app creates its own **OpenMobileController MIDI** input when you connect.
 2. Enter the pairing code and click **Enable MIDI**. In FL Studio, open [Options → MIDI settings](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/envsettings_midi.htm). Under **Input**, select the port, choose **(generic controller)** and turn on **Enable**. Leave the matching **Output** off to avoid feedback.
@@ -204,40 +206,14 @@ If CoreMIDI reports `-10833`, retry from Terminal while logged into your Mac. MI
    Verify the held note stops and the desktop closes its output. Discard the unsaved
    pattern. Preview and the CLI readiness check do not replace this live test.
 
-### Native GUI downloads
+### Native package checks
 
-For older downloads, use the same instructions with `OpenController` in place of `OpenMobileController` in file and folder names.
+Run `open-controller-desktop.yml` on the reviewed commit. The Windows and Linux
+jobs open the packaged GUI and check the controls without sending input. The
+Mac job mounts the disk image read-only. These jobs do not check USB hardware,
+permissions or live input.
 
-- **Windows x64:** Download and run `OpenMobileController-Windows-x64.exe`. No Python
-  installation is required. You still need a working USB device setup with
-  `iproxy`; if using an existing local proxy, check **Options → Use existing USB helper**.
-- **Linux x64:** Extract `OpenMobileController-Linux-x64.tar.gz` and run
-  `./OpenMobileController/OpenMobileController` from the extracted directory. Keep the
-  bundled files together. Built on Ubuntu 22.04 for a compatible glibc-based
-  desktop with an available X11/XWayland display. No system Python is required.
-  The package bundles `evdev`. Live Keyboard, relative Trackpad and experimental
-  Gamepad require write access to `/dev/uinput`. Use **Test Input** without
-  that permission. Install your distribution's `iproxy` separately or use an
-  existing local proxy. Live absolute Tablet is not supported.
-- **macOS arm64:** Open `OpenMobileController-macOS-arm64.dmg` and copy
-  `OpenMobileController.app` to **Applications**, then launch the copy. macOS may
-  block this unnotarized preview on first launch. Check the release checksum
-  before using any per-app approval; leave system-wide protections enabled.
-  For live Keyboard, Trackpad or Tablet, use **Allow Input Control…** to grant
-  Accessibility access to that copy. MIDI and Test Input do not need it. The
-  USB helper is separate.
-- Gamepad supports live output on Windows with vJoy and Linux with uinput. Mac supports preview only.
-  Windows supports live Keyboard, Trackpad and Tablet. No package installs a
-  USB helper or changes permissions. The hosted Windows and Linux builds check
-  GUI startup, not physical USB or gameplay.
-
-### Verify a Follow iPhone download before shipping
-
-Build from the exact reviewed commit on each native runner using
-`open-controller-desktop.yml`. The Windows and Linux smoke tests launch the
-actual packaged GUI and verify that Follow iPhone is the default, live output
-is disabled in that mode, and explicit Keyboard still exposes its Enable
-button without sending any keys. The portable monitor smoke test exercises the
-synthetic mode switch and reconnect path. Check `BuildCommit.txt` in each
-artifact against the intended commit. This does not exercise real USB or
-operating-system input.
+Before distributing native builds, review the bundled libraries and their
+redistribution terms, include matching source and notices, and complete
+platform signing and notarization. Keep the Windows executable and its
+accompanying files together.

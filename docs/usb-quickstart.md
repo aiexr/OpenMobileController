@@ -6,15 +6,11 @@ Install OpenMobileController on your computer and your iPhone or iPad (iOS 16+).
 
 ## Mac (Apple silicon)
 
-1. Open the DMG and copy `OpenMobileController.app` to Applications. For an older
-   ZIP, extract it first. Launch the copy. The native preview needs no Python.
-   It is ad-hoc signed and lacks notarization. If macOS blocks it, keep
-   Gatekeeper enabled and check the source of your copy.
-2. Install the separate USB helper if it isn't already installed:
-   `brew install libusbmuxd`. Connect an unlocked phone with a **data cable**,
-   trust your computer if prompted, and keep OpenMobileController in the foreground.
-   The desktop app starts the local helper when you test; leave **Options → Use existing
-   USB helper** off unless you started your own helper.
+1. Install `iproxy` with `brew install libusbmuxd`, then
+   [run the desktop app](../desktop/README.md#desktop-app).
+2. Connect the unlocked iPhone or iPad with a **data cable**, trust your
+   computer if prompted, and keep OpenMobileController in the foreground.
+   Leave **Options → Use existing USB helper** off unless you started your own helper.
 3. Choose **Keyboard** on the desktop and **4K** on the phone for a first test,
    even with an older iPhone build. Enter the phone's six-digit code and choose
    **Test Input**. Press and hold **D**, then release. The status should change
@@ -31,14 +27,8 @@ selection before changing permissions. Accessibility will not fix pairing.
 
 | What you have | How to test |
 | --- | --- |
-| Mac native USB preview built from `85f71be` + older iPhone build | Select the matching mode manually. For the first test, use **Keyboard + 4K**. |
 | Desktop and iPhone builds that both include Follow iPhone | Select **Follow iPhone → Test Input**. Change layouts on the phone, then choose **Test Input** again to reuse the masked code. Follow iPhone never enables live output. |
-| Earlier Windows x64 EXE / Linux x64 GUI tarball | Start with explicit **Keyboard + 4K**, with a working local USB helper. These older downloads do not include Follow iPhone. [Host setup and other modes](../desktop/README.md#desktop-app). |
 | New desktop companion, no phone | Click **Options → Try without a phone**. It previews a sample Keyboard input, then a Trackpad reconnect, without opening USB or sending input to another app. |
-
-The matching native Windows/Linux builds and public iPhone distribution are
-not established by this preview. Native window startup and physical USB were
-not confirmed for the exact `85f71be` Mac ZIP.
 
 ## Scripted check from source (no phone or desktop window)
 

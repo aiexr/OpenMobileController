@@ -5,6 +5,8 @@ import shutil
 import tempfile
 import zipapp
 
+from package_notices import copy_notices
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -19,6 +21,7 @@ def main():
     ):
         with tempfile.TemporaryDirectory() as temp:
             staging = Path(temp)
+            copy_notices(staging)
             for module in modules:
                 shutil.copyfile(source / module, staging / module)
             artifact = args.output / f"{title}.pyz"

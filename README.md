@@ -9,7 +9,7 @@ Use your iPhone or iPad as a wired controller for rhythm games, or as a MIDI key
 ## Installation
 
 - **iPhone or iPad (iOS 16+)** — [Open in TestFlight](https://testflight.apple.com/join/wZzAumdm) or [build the app in Xcode](ios/README.md#build).
-- **Mac, Windows or Linux** — [Download the desktop app](https://github.com/aiexr/OpenMobileController/releases) and [install the USB helper](desktop/README.md#desktop-app). Older downloads still use the name **OpenController**.
+- **Mac, Windows or Linux** — [Run the desktop app from source](desktop/README.md#desktop-app) with Python 3.10 or newer, Tk and the USB helper (`iproxy`).
 
 A full **Android input client** is planned. The [developer preview](android/README.md) only supports four keys (D, F, J, K). You’ll need to build it from source and enable USB debugging.
 
@@ -23,11 +23,11 @@ The four lanes start out as **D F J K**. Open the layout menu and tap **Edit bin
 
 For **Air Bar**, slide across the 16 lanes and swipe up for air. Hold your finger there to sustain it, then swipe down to land.
 
-For analog [SDVX lasers or IIDX scratch](docs/gamepad.md#arcade-layouts), choose **Output → Controller** on your phone and **Gamepad** on your computer. This needs the current desktop source on Windows or Linux.
+For analog [SDVX lasers or IIDX scratch](docs/gamepad.md#arcade-layouts), choose **Output → Controller** on your phone and **Gamepad** on your computer. Live controller output works on Windows and Linux.
 
 ## Playing in FL Studio
 
-For now, you’ll need the [desktop app from source](desktop/README.md#desktop-app) on Windows or Mac.
+MIDI output works on Windows and Mac.
 
 Choose **MIDI** on both devices. On Windows, [select a virtual MIDI port](desktop/README.md#midi-in-fl-studio). Enter the pairing code and click **Enable MIDI**. In FL Studio, enable that port under **Options → MIDI settings → Input**. On Mac, look for **OpenMobileController MIDI**.
 
@@ -39,6 +39,8 @@ For **Drums**, tap **4 × 4** to change the number of rows and columns. If you�
 
 ## License
 
-[LGPL-3.0](LICENSE). Coding agents helped develop OpenMobileController.
+[LGPL-3.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+Coding agents helped develop OpenMobileController.
 
 <a href="https://ko-fi.com/aiexr"><img src="docs/media/ko-fi.png" width="145" alt="Support OpenMobileController on Ko-fi"></a>
