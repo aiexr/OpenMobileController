@@ -49,7 +49,7 @@ class Profile:
             raise ValueError("Invalid layout file.") from exc
         if (not isinstance(data, dict) or set(data) != {"format", "name", "keys"}
                 or data["format"] != FORMAT or not isinstance(data["keys"], list)):
-            raise ValueError("Choose an OpenController 4K profile.")
+            raise ValueError("Choose an OpenMobileController 4K profile.")
         return cls(data["name"], tuple(data["keys"]))
 
 

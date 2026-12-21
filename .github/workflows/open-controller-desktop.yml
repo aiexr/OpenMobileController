@@ -1,4 +1,4 @@
-name: OpenController desktop builds
+name: OpenMobileController desktop builds
 
 "on":
   workflow_dispatch:
@@ -37,9 +37,9 @@ jobs:
         run: |
           python -m unittest discover -s desktop -q
           python desktop/build_portable.py --output bundle
-          python bundle/open-controller.pyz --help
-          python desktop/smoke_portable.py bundle/open-controller.pyz
-          python desktop/smoke_monitor.py bundle/open-controller-monitor.pyz
+          python bundle/open-mobile-controller.pyz --help
+          python desktop/smoke_portable.py bundle/open-mobile-controller.pyz
+          python desktop/smoke_monitor.py bundle/open-mobile-controller-monitor.pyz
       - name: Install packager
         run: python -m pip install "pyinstaller==6.22.3"
       - name: Install Linux adapter
@@ -67,24 +67,24 @@ jobs:
           if [[ "$HOST" == "macOS" ]]; then
             test "$(uname -m)" = arm64
           fi
-          python -m PyInstaller --noconfirm --onefile --console --distpath bundle --name open-controller desktop/open_controller.py
+          python -m PyInstaller --noconfirm --onefile --console --distpath bundle --name open-mobile-controller desktop/open_controller.py
           gui_options=(--onedir)
           if [[ "$HOST" == "macOS" ]]; then
             gui_options+=(--osx-bundle-identifier com.aiexr.opencontroller.desktop)
           elif [[ "$HOST" == "Windows" ]]; then
             gui_options=(--onefile)
           fi
-          python -m PyInstaller --noconfirm --windowed --distpath bundle --name OpenController "${gui_options[@]}" desktop/packaged_gui.py
-          "./bundle/open-controller${SUFFIX}" --help
+          python -m PyInstaller --noconfirm --windowed --distpath bundle --name OpenMobileController "${gui_options[@]}" desktop/packaged_gui.py
+          "./bundle/open-mobile-controller${SUFFIX}" --help
       - name: Launch packaged Windows GUI
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $stamp = Join-Path $env:RUNNER_TEMP "opencontroller-gui-ok"
-          $process = Start-Process -FilePath "bundle/OpenController.exe" -ArgumentList @("--packaging-smoke-stamp", "`"$stamp`"") -PassThru
+          $stamp = Join-Path $env:RUNNER_TEMP "openmobilecontroller-gui-ok"
+          $process = Start-Process -FilePath "bundle/OpenMobileController.exe" -ArgumentList @("--packaging-smoke-stamp", "`"$stamp`"") -PassThru
           if (-not $process.WaitForExit(30000)) {
             $process.Kill()
-            throw "OpenController.exe startup timed out"
+            throw "OpenMobileController.exe startup timed out"
           }
           if ($process.ExitCode -ne 0 -or -not (Test-Path $stamp) -or (Get-Content $stamp) -ne "OK") {
             throw "The Windows package did not pass its Follow iPhone startup and mode checks."
@@ -92,8 +92,8 @@ jobs:
       - name: Launch packaged Linux GUI
         if: runner.os == 'Linux'
         run: |
-          stamp="$RUNNER_TEMP/opencontroller-gui-ok"
-          xvfb-run -a timeout 30s ./bundle/OpenController/OpenController --packaging-smoke-stamp "$stamp"
+          stamp="$RUNNER_TEMP/openmobilecontroller-gui-ok"
+          xvfb-run -a timeout 30s ./bundle/OpenMobileController/OpenMobileController --packaging-smoke-stamp "$stamp"
           grep -qx OK "$stamp"
       - name: Assemble release files
         env:
@@ -105,24 +105,24 @@ jobs:
           git rev-parse HEAD > bundle/BuildCommit.txt
           mkdir -p release
           if [[ "$HOST" == "Windows" ]]; then
-            cp bundle/OpenController.exe release/OpenController-Windows-x64.exe
+            cp bundle/OpenMobileController.exe release/OpenMobileController-Windows-x64.exe
             cp bundle/{Desktop.md,LICENSE,COPYING.GPL,BuildCommit.txt} release/
           elif [[ "$HOST" == "Linux" ]]; then
-            tar -czf release/OpenController-Linux-x64.tar.gz -C bundle OpenController Desktop.md LICENSE COPYING.GPL BuildCommit.txt
+            tar -czf release/OpenMobileController-Linux-x64.tar.gz -C bundle OpenMobileController Desktop.md LICENSE COPYING.GPL BuildCommit.txt
           else
-            test -d bundle/OpenController.app/Contents/MacOS
-            codesign --verify --deep --strict bundle/OpenController.app
+            test -d bundle/OpenMobileController.app/Contents/MacOS
+            codesign --verify --deep --strict bundle/OpenMobileController.app
             mkdir -p release/macos-staging
-            ditto bundle/OpenController.app release/macos-staging/OpenController.app
+            ditto bundle/OpenMobileController.app release/macos-staging/OpenMobileController.app
             ln -s /Applications release/macos-staging/Applications
             cp bundle/{Desktop.md,LICENSE,COPYING.GPL,BuildCommit.txt} release/macos-staging/
-            hdiutil create -volname OpenController -srcfolder release/macos-staging \
-              -format UDZO release/OpenController-macOS-arm64.dmg
-            hdiutil verify release/OpenController-macOS-arm64.dmg
+            hdiutil create -volname OpenMobileController -srcfolder release/macos-staging \
+              -format UDZO release/OpenMobileController-macOS-arm64.dmg
+            hdiutil verify release/OpenMobileController-macOS-arm64.dmg
             rm -rf release/macos-staging
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: open-controller-${{ matrix.artifact }}
+          name: open-mobile-controller-${{ matrix.artifact }}
           path: release/*
           if-no-files-found: error

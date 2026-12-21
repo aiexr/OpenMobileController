@@ -138,7 +138,7 @@ class LinuxTests(unittest.TestCase):
         with patch.dict(sys.modules, modules):
             with self.assertRaises(ProtocolError), linux_keyboard() as emit:
                 run_session(Connection([b"OK\nD KeyA\nX bogus\n"]), "123456", emit)
-        self.assertEqual(factory.call_args, call({1: list(range(10, 36)) + [57]}, name="OpenController"))
+        self.assertEqual(factory.call_args, call({1: list(range(10, 36)) + [57]}, name="OpenMobileController"))
         self.assertEqual(factory.return_value.mock_calls, [
             call.write(1, 10, 1), call.syn(), call.write(1, 10, 0), call.syn(), call.close(),
         ])

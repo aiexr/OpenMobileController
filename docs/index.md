@@ -1,4 +1,4 @@
-# OpenController handbook
+# OpenMobileController handbook
 
 [First USB test](usb-quickstart.md) covers the working connection path. The layout editor and file format below are still in design.
 

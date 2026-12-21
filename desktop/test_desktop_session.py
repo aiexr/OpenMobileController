@@ -407,7 +407,7 @@ class DesktopSessionTests(TestCase):
         open_settings.assert_called_once_with([
             "/usr/bin/open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
         ])
-        self.assertIn("OpenController", message)
+        self.assertIn("OpenMobileController", message)
         self.assertIn("Python launcher", message)
         self.assertIn("Test Input", message)
         with (

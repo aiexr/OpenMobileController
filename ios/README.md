@@ -1,6 +1,6 @@
 # iOS controller
 
-OpenController sends button presses from an iPhone or iPad to the desktop companion. Choose a keyboard layout, Trackpad, Tablet, Gamepad or MIDI from the layout menu. The keyboard layouts start with these keys.
+OpenMobileController sends button presses from an iPhone or iPad to the desktop companion. Choose a keyboard layout, Trackpad, Tablet, Gamepad or MIDI from the layout menu. The keyboard layouts start with these keys.
 
 | Layout | Keys |
 | --- | --- |
@@ -11,7 +11,7 @@ OpenController sends button presses from an iPhone or iPad to the desktop compan
 | SDVX | BT: D F J K. FX: C/M. Left laser: Q/E. Right laser: U/O. |
 | Air Bar | A S D F G H J K Q W E R T Y U I, with Space for air. |
 
-In build 12, open the layout menu and choose **Edit bindings…**. Tap a control, choose A–Z or Space, and tap **Save**. Picking an assigned key swaps the two controls. **Restore defaults** applies to this layout when you save. If you use the desktop 4K profile editor, choose **Use phone keys** first. For IIDX, SDVX and Air Bar, switch **Output** to **Keyboard** to edit the keys.
+Open the layout menu and choose **Edit bindings…**. Tap a control, choose A–Z or Space, and tap **Save**. Picking an assigned key swaps the two controls. **Restore defaults** applies to this layout when you save. If you use the desktop 4K profile editor, choose **Use phone keys** first. For IIDX, SDVX and Air Bar, switch **Output** to **Keyboard** to edit the keys.
 
 **Air Bar** always follows your finger across the 16 lanes. Swipe up to leave the ground. Hold to sustain air, lower your finger to land, or lift to release. Other fingers can keep playing the slider. [Slider I/O](../docs/gamepad.md#air-bar) sends both rows and six levels of air to compatible Windows software.
 
@@ -19,11 +19,11 @@ On the other keyboard layouts, fingers stay assigned to the pad where they lande
 
 ## Build
 
-Open `OpenController.xcodeproj` in Xcode. The project targets iOS 16+. To install on a device, choose your own development signing team and an available bundle identifier. To compile without signing, run from this directory:
+Open `OpenMobileController.xcodeproj` in Xcode. The project targets iOS 16+. To install on a device, choose your own development signing team and an available bundle identifier. To compile without signing, run from this directory:
 
 ```sh
 out="$(mktemp -d)"
-xcodebuild -project OpenController.xcodeproj -scheme OpenController \
+xcodebuild -project OpenMobileController.xcodeproj -scheme OpenMobileController \
   -destination 'generic/platform=iOS' -configuration Debug -jobs 1 \
   -derivedDataPath "$out/dd" CODE_SIGNING_ALLOWED=NO \
   ALWAYS_SEARCH_USER_PATHS=NO build

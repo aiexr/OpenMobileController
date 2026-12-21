@@ -1,4 +1,4 @@
-"""OpenController's local USB-companion prototype."""
+"""OpenMobileController's local USB-companion prototype."""
 from __future__ import annotations
 
 import argparse
@@ -448,7 +448,7 @@ def linux_trackpad() -> Iterator[PointerEmit]:
         ecodes.EV_REL: [ecodes.REL_X, ecodes.REL_Y, ecodes.REL_WHEEL, ecodes.REL_HWHEEL],
     }
     try:
-        device = UInput(capabilities, name="OpenController Trackpad", bustype=ecodes.BUS_VIRTUAL,
+        device = UInput(capabilities, name="OpenMobileController Trackpad", bustype=ecodes.BUS_VIRTUAL,
                         vendor=0, product=0, devnode="/dev/uinput")
     except (OSError, UInputError) as exc:
         raise OSError(f"Could not open /dev/uinput with your current access: {exc}") from exc
@@ -555,7 +555,7 @@ def linux_keyboard() -> Iterator[Emit]:
     codes = {f"Key{letter}": getattr(ecodes, f"KEY_{letter}") for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
     codes["Space"] = ecodes.KEY_SPACE
     try:
-        device = UInput({ecodes.EV_KEY: list(codes.values())}, name="OpenController")
+        device = UInput({ecodes.EV_KEY: list(codes.values())}, name="OpenMobileController")
     except (OSError, UInputError) as exc:
         raise OSError(f"Could not open /dev/uinput with your current permissions: {exc}") from exc
 
@@ -620,7 +620,7 @@ def midi_note_word(key: str, down: bool, base: int, channel: int, velocity: int)
 
 @contextmanager
 def mac_midi(
-    base: int, channel: int, velocity: int, *, name: str = "OpenController MIDI",
+    base: int, channel: int, velocity: int, *, name: str = "OpenMobileController MIDI",
 ) -> Iterator[Emit]:
     if platform.system() != "Darwin":
         raise OSError("CoreMIDI requires macOS. For Windows MIDI, select a MIDI output.")
@@ -856,10 +856,10 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except (EOFError, getpass.GetPassWarning):
-        print("OpenController: enter the code in an interactive terminal.", file=sys.stderr)
+        print("OpenMobileController: enter the code in an interactive terminal.", file=sys.stderr)
         return 1
     except (OSError, ProtocolError, ValueError) as exc:
-        print(f"OpenController: {exc}", file=sys.stderr)
+        print(f"OpenMobileController: {exc}", file=sys.stderr)
         return 1
     return 0
 

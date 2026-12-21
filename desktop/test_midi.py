@@ -203,7 +203,7 @@ class CoreMIDITests(unittest.TestCase):
         self.assertIn("CoreMIDI ready", output)
         self.assertIn("No notes sent", output)
         self.assertEqual(error, "")
-        self.api.cf.CFStringCreateWithCString.assert_called_once_with(None, b"OpenController MIDI", 0x08000100)
+        self.api.cf.CFStringCreateWithCString.assert_called_once_with(None, b"OpenMobileController MIDI", 0x08000100)
         self.assert_source_closed()
 
     def test_check_identifies_client_connection_failure_without_claiming_readiness(self):

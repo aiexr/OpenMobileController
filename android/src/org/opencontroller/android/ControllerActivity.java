@@ -45,7 +45,7 @@ public final class ControllerActivity extends Activity {
         header.setPadding(dp(4), dp(5), dp(4), dp(8));
         LinearLayout identity = new LinearLayout(this);
         identity.setOrientation(LinearLayout.VERTICAL);
-        identity.addView(label("OpenController · 4K", 16));
+        identity.addView(label("OpenMobileController · 4K", 16));
         status = label("USB listener paused", 13);
         identity.addView(status);
         header.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));

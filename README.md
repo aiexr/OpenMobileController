@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/media/opencontroller-mark.svg" width="76" height="76" alt="OpenController mark"></p>
+<p align="center"><img src="ios/Assets.xcassets/AppIcon.appiconset/OpenMobileController.png" width="76" height="76" alt="OpenMobileController app icon"></p>
 
-# OpenController
+# OpenMobileController
 
 Use your iPhone or iPad as a wired controller for rhythm games, or as a MIDI keyboard and drum pad for [FL Studio](desktop/README.md#midi-in-fl-studio).
 
@@ -9,7 +9,7 @@ Use your iPhone or iPad as a wired controller for rhythm games, or as a MIDI key
 ## Installation
 
 - **iPhone or iPad** — [Build the app in Xcode](ios/README.md#build) for iOS 16 or later. TestFlight is invite-only.
-- **Mac, Windows or Linux** — [Download the desktop app](https://github.com/aiexr/OpenController/releases) and [install the USB helper](desktop/README.md#desktop-app).
+- **Mac, Windows or Linux** — [Download the desktop app](https://github.com/aiexr/OpenMobileController/releases) and [install the USB helper](desktop/README.md#desktop-app). Older downloads still use the name **OpenController**.
 
 ## Playing a game
 
@@ -17,7 +17,7 @@ Use your iPhone or iPad as a wired controller for rhythm games, or as a MIDI key
 2. Pick a layout on your phone. The one above is **4K**.
 3. Choose **Keyboard** on your computer, enter the code from your phone and click **Enable Keyboard**. Switch back to your game.
 
-The four lanes start out as **D F J K**. In iOS build 12, open the layout menu and tap **Edit bindings** to change them. Each layout remembers its own keys.
+The four lanes start out as **D F J K**. Open the layout menu and tap **Edit bindings** to change them. Each layout remembers its own keys.
 
 For **Air Bar**, slide across the 16 lanes and swipe up for air. Hold your finger there to sustain it, then swipe down to land.
 
@@ -27,7 +27,7 @@ For analog [SDVX lasers or IIDX scratch](docs/gamepad.md#arcade-layouts), choose
 
 For now, you’ll need the [desktop app from source](desktop/README.md#desktop-app) on Windows or Mac.
 
-Choose **MIDI** on both devices. On Windows, [select a virtual MIDI port](desktop/README.md#midi-in-fl-studio). Enter the pairing code and click **Enable MIDI**. In FL Studio, enable that port under **Options → MIDI settings → Input**. On Mac, look for **OpenController MIDI**.
+Choose **MIDI** on both devices. On Windows, [select a virtual MIDI port](desktop/README.md#midi-in-fl-studio). Enter the pairing code and click **Enable MIDI**. In FL Studio, enable that port under **Options → MIDI settings → Input**. On Mac, look for **OpenMobileController MIDI**.
 
 Select an instrument in the Channel Rack and play it from **Piano**. Tap **− Oct** to go down an octave.
 
@@ -37,6 +37,6 @@ For **Drums**, tap **4 × 4** to change the number of rows and columns. If you�
 
 ## License
 
-[LGPL-3.0](LICENSE). Coding agents helped develop OpenController.
+[LGPL-3.0](LICENSE). Coding agents helped develop OpenMobileController.
 
-<a href="https://ko-fi.com/aiexr"><img src="docs/media/ko-fi.png" width="145" alt="Support OpenController on Ko-fi"></a>
+<a href="https://ko-fi.com/aiexr"><img src="docs/media/ko-fi.png" width="145" alt="Support OpenMobileController on Ko-fi"></a>

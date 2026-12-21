@@ -13,8 +13,8 @@ def main():
     source = Path(__file__).resolve().parent
     args.output.mkdir(parents=True, exist_ok=True)
     for title, entry, modules in (
-        ("open-controller", "open_controller", ("open_controller.py",)),
-        ("open-controller-monitor", "open_controller_gui",
+        ("open-mobile-controller", "open_controller", ("open_controller.py",)),
+        ("open-mobile-controller-monitor", "open_controller_gui",
          ("open_controller.py", "air_bar.py", "open_controller_gamepad.py", "rhythm_profile.py", "open_controller_gui.py")),
     ):
         with tempfile.TemporaryDirectory() as temp:

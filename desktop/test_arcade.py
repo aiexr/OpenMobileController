@@ -40,7 +40,7 @@ class AirBarTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "Win32 named mapping")
     def test_windows_reader_sees_input(self):
         import uuid
-        name = "Local\\OpenController-test-" + uuid.uuid4().hex
+        name = "Local\\OpenMobileController-test-" + uuid.uuid4().hex
         with mock.patch.object(air_bar, "BUFFER_NAME", name), mmap.mmap(-1, 1024, tagname=name) as reader:
             reader[40] = 77
             with air_bar.windows_slider() as emit:

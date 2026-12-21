@@ -4,7 +4,7 @@ Select **Gamepad** in the iPhone layout menu. The landscape deck has ABXY, a fou
 
 ## Desktop app
 
-1. Connect the unlocked iPhone by USB, trust your computer if asked, and keep OpenController in the foreground.
+1. Connect the unlocked iPhone by USB, trust your computer if asked, and keep OpenMobileController in the foreground.
 2. Open the [desktop app](../desktop/README.md#desktop-app). It starts `iproxy` if installed. If you already forward local port `47823` to the phone, check **Use existing USB helper**.
 3. Choose **Gamepad**, enter the six-digit code from the phone, and click **Test Input**. Press a button or move a stick to see it on your computer.
 
@@ -12,7 +12,7 @@ Mac supports preview only. Windows uses vJoy device 1. On Linux, click **Stop**,
 
 ## Arcade layouts
 
-In iOS build 12, pick **SDVX** or **IIDX**, open the same menu again and choose **Output → Controller**. In the current desktop source app choose **Gamepad**, enter the code and click **Enable Gamepad**. Switching from Keyboard to Controller requires reconnecting. Switch back to Keyboard for key presses and **Edit bindings…**.
+Pick **SDVX** or **IIDX**, open the same menu again and choose **Output → Controller**. In the current desktop source app choose **Gamepad**, enter the code and click **Enable Gamepad**. Switching from Keyboard to Controller requires reconnecting. Switch back to Keyboard for key presses and **Edit bindings…**.
 
 On Windows, configure [vJoy](https://github.com/shauleiz/vJoy) device 1 with X and Y axes and at least seven buttons. The receiver looks for `vJoyInterface.dll` in `%ProgramFiles%\vJoy\x64`. For the full Gamepad layout, enable Rx and Ry and 14 buttons. On Linux, use the uinput setup below.
 
@@ -24,7 +24,7 @@ On Windows, configure [vJoy](https://github.com/shauleiz/vJoy) device 1 with X a
 | SDVX BT-A through BT-D | A, B, X, Y |
 | SDVX FX-L and FX-R | LB, RB |
 
-Use the game's rotary or analog scratch setting. The axes wrap continuously and keep their position when you lift. For SDVX choose **Laser mode → Swipe** to drag sideways or **Turn** to rotate a knob. OpenController presents a generic controller. Games that require a specific USB device identity may not recognize it.
+Use the game's rotary or analog scratch setting. The axes wrap continuously and keep their position when you lift. For SDVX choose **Laser mode → Swipe** to drag sideways or **Turn** to rotate a knob. OpenMobileController presents a generic controller. Games that require a specific USB device identity may not recognize it.
 
 ## Air Bar
 
@@ -50,7 +50,7 @@ Enter the six-digit code shown on the phone. Preview works on Linux, macOS, and 
 python3 desktop/open_controller_gamepad.py --emit-gamepad
 ```
 
-Windows needs the vJoy setup above. On Linux, install Python `evdev` and ensure the current process can access `/dev/uinput`. After the phone accepts the pairing code, the Linux companion creates one **OpenController Gamepad** virtual device. It reports generic Linux gamepad controls, not another controller's identity. There is no keyboard or mouse fallback. The CLI does not install software, change permissions, or elevate itself.
+Windows needs the vJoy setup above. On Linux, install Python `evdev` and ensure the current process can access `/dev/uinput`. After the phone accepts the pairing code, the Linux companion creates one **OpenMobileController Gamepad** virtual device. It reports generic Linux gamepad controls, not another controller's identity. There is no keyboard or mouse fallback. The CLI does not install software, change permissions, or elevate itself.
 
 On Linux, ABXY map to `BTN_SOUTH/EAST/WEST/NORTH`; shoulders and digital triggers use `BTN_TL/TR/TL2/TR2`; Back and Start use `BTN_SELECT/START`. The left stick is `ABS_X/Y`, the right stick is `ABS_RX/RY`, and the D-pad is `ABS_HAT0X/Y` (`-1`, `0`, `1`; opposite directions on one axis cancel). Both axes of a stick update in the same input report. No stick-click buttons, analog triggers, or force feedback are exposed. See the [Linux gamepad input specification](https://www.kernel.org/doc/html/latest/input/gamepad.html) and [python-evdev uinput documentation](https://python-evdev.readthedocs.io/en/stable/tutorial.html#injecting-input).
 

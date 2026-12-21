@@ -290,11 +290,11 @@ final class ControllerViewController: UIViewController {
         case .trackpad, .tablet:
             let mode = transport.mode == .trackpad ? "Trackpad" : "Tablet"
             let systems = transport.mode == .trackpad ? "Mac, Windows or Linux" : "Mac or Windows"
-            desktop = "In OpenController on \(systems), choose \(mode), enter the code, then click Test Input. For live input, click Stop, re-enter the code, then click Enable \(mode). The app uses iproxy for USB forwarding."
+            desktop = "In OpenMobileController on \(systems), choose \(mode), enter the code, then click Test Input. For live input, click Stop, re-enter the code, then click Enable \(mode). The app uses iproxy for USB forwarding."
         case .slider:
             desktop = "On Windows choose Air Bar and enter the code. Enable Air Bar sends slider and air input to a compatible Brokenithm reader."
         case .midi:
-            desktop = "Choose MIDI on Mac or Windows and enter the code. On Windows, select your MIDI output. Click Enable MIDI, then enable the same input in FL Studio. On Mac the input is OpenController MIDI."
+            desktop = "Choose MIDI on Mac or Windows and enter the code. On Windows, select your MIDI output. Click Enable MIDI, then enable the same input in FL Studio. On Mac the input is OpenMobileController MIDI."
         case .gamepad:
             desktop = """
             Choose Gamepad in the desktop app and enter the code. Click Enable Gamepad to play. Windows needs vJoy device 1. Linux needs /dev/uinput access. Mac supports preview only.

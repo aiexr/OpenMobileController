@@ -1,4 +1,4 @@
-"""Preview an OpenController Gamepad session or emit a virtual gamepad on Windows or Linux."""
+"""Preview an OpenMobileController Gamepad session or emit a virtual gamepad on Windows or Linux."""
 from __future__ import annotations
 
 import argparse
@@ -151,7 +151,7 @@ def linux_gamepad() -> Iterator[Callable[[Event], None]]:
 
     try:
         try:
-            device = UInput(capabilities, name="OpenController Gamepad", bustype=ecodes.BUS_VIRTUAL,
+            device = UInput(capabilities, name="OpenMobileController Gamepad", bustype=ecodes.BUS_VIRTUAL,
                             vendor=0, product=0, devnode="/dev/uinput")
         except (OSError, UInputError) as exc:
             raise OSError(f"Could not create the Gamepad using /dev/uinput with your current access: {exc}") from exc
@@ -281,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= args.idle_timeout <= 300:
         parser.error("idle timeout must be between 1 and 300 seconds")
     if args.emit_gamepad and platform.system() not in ("Linux", "Windows"):
-        print("OpenController Gamepad: live output needs Windows or Linux; omit --emit-gamepad to preview.", file=sys.stderr)
+        print("OpenMobileController Gamepad: live output needs Windows or Linux; omit --emit-gamepad to preview.", file=sys.stderr)
         return 1
 
     try:
@@ -297,10 +297,10 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except (EOFError, getpass.GetPassWarning):
-        print("OpenController Gamepad: enter the code in an interactive terminal.", file=sys.stderr)
+        print("OpenMobileController Gamepad: enter the code in an interactive terminal.", file=sys.stderr)
         return 1
     except (OSError, ProtocolError) as exc:
-        print(f"OpenController Gamepad: {exc}", file=sys.stderr)
+        print(f"OpenMobileController Gamepad: {exc}", file=sys.stderr)
         return 1
     return 0
 

@@ -1,19 +1,18 @@
 # First USB test
 
-You need OpenController on both ends. The iPhone app is in internal TestFlight,
-not a public download. If you have the source, [build it in Xcode](../ios/README.md#build)
+You need OpenMobileController on both ends. TestFlight is invite-only. If you have the source, [build it in Xcode](../ios/README.md#build)
 and sign it for your own iPhone or iPad (iOS 16+). A desktop download alone
 cannot turn your phone into a controller.
 
 ## Mac (Apple silicon)
 
-1. Open the DMG and copy `OpenController.app` to Applications. For an older
+1. Open the DMG and copy `OpenMobileController.app` to Applications. For an older
    ZIP, extract it first. Launch the copy. The native preview needs no Python.
    It is ad-hoc signed and lacks notarization. If macOS blocks it, keep
    Gatekeeper enabled and check the source of your copy.
 2. Install the separate USB helper if it isn't already installed:
    `brew install libusbmuxd`. Connect an unlocked phone with a **data cable**,
-   trust your computer if prompted, and keep OpenController in the foreground.
+   trust your computer if prompted, and keep OpenMobileController in the foreground.
    The desktop app starts the local helper when you test; leave **Use existing
    USB helper** off unless you started your own helper.
 3. Choose **Keyboard** on the desktop and **4K** on the phone for a first test,
@@ -49,7 +48,7 @@ dependencies, driver, or phone needed):
 ```sh
 out="$(mktemp -d)"
 python3 desktop/build_portable.py --output "$out"
-python3 desktop/smoke_monitor.py "$out/open-controller-monitor.pyz"
+python3 desktop/smoke_monitor.py "$out/open-mobile-controller-monitor.pyz"
 ```
 
 Expected: `Packaged monitor: offline demo and Stop; synthetic USB mode discovery, input, layout switch, reconnect, and Stop passed.`

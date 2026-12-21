@@ -1,21 +1,21 @@
 # Desktop receiver
 
-Python 3.10 or newer. OpenController has a single-session CLI and a desktop app for the USB prototype, not a system driver. CLI dry run works without generating any OS keyboard events.
+Python 3.10 or newer. OpenMobileController has a single-session CLI and a desktop app for the USB prototype, not a system driver. CLI dry run works without generating any OS keyboard events.
 
-1. Plug in and unlock your iPhone, trust your own computer if prompted, and open OpenController on the phone.
+1. Plug in and unlock your iPhone, trust your own computer if prompted, and open OpenMobileController on the phone.
 2. If `iproxy` is already installed, run `iproxy 47823:47823` in one terminal (argument syntax can vary by version; check its help). Keep the local proxy bound to 127.0.0.1. Select the iPhone by device ID if more than one is attached. The CLI does not install or start the proxy.
 3. In a second terminal at the repository root, run `python3 desktop/open_controller.py --dry-run` (on Windows, `py -3 desktop/open_controller.py --dry-run`).
 4. Type the six-digit code from the iPhone. Press and release pads to see the edges. Disconnect the cable or stop the receiver to test release cleanup.
 
 The local socket is always IPv4 loopback, never a LAN listener. The code authorizes a foreground phone session; it is not a substitute for trusting the computer and its local processes. There is no Wi-Fi fallback, macro support, or automatic reconnection. A dropped connection or 15 seconds without a complete message releases held keys and ends the session.
 
-The desktop app opens in **Follow iPhone**. Plug in and unlock the phone, leave OpenController in the mode you want, enter the six-digit code, and click **Test Input**. The desktop shows the detected mode and previews events without controlling other apps. When you change modes on the phone or stop testing, click **Test Input** again to reconnect. The code stays masked in the open desktop window and is not saved to disk. After you try a control, **Set up Trackpad** (or the matching mode) stops the test and selects that output. Only **Enable Trackpad** starts live input. If a mode is preview-only on your computer, the app tells you which systems support it.
+The desktop app opens in **Follow iPhone**. Plug in and unlock the phone, leave OpenMobileController in the mode you want, enter the six-digit code, and click **Test Input**. The desktop shows the detected mode and previews events without controlling other apps. When you change modes on the phone or stop testing, click **Test Input** again to reconnect. The code stays masked in the open desktop window and is not saved to disk. After you try a control, **Set up Trackpad** (or the matching mode) stops the test and selects that output. Only **Enable Trackpad** starts live input. If a mode is preview-only on your computer, the app tells you which systems support it.
 
 If Follow iPhone can't identify the mode, check the code and unlock the phone. If **Test Keyboard** appears, choose **4K** on the phone and click **Test Keyboard**. Hold **D**, then release. This starts a fresh preview, not live input. If the button isn't there, select **Keyboard** manually and click **Test Input**.
 
 ## Take your 4K keys with you
 
-iOS build 12 saves bindings on the phone for all six rhythm layouts. Open the layout menu and choose **Edit bindings…**. Leave **Use phone keys** selected on the desktop.
+The iOS app saves bindings on the phone for all six rhythm layouts. Open the layout menu and choose **Edit bindings…**. Leave **Use phone keys** selected on the desktop.
 
 The separate desktop 4K profile editor below is only in the source build.
 
@@ -39,14 +39,16 @@ python3 -m unittest discover -s desktop -v
 
 ### Desktop app
 
-Open the **OpenController** desktop app. If you're running the source instead,
+<img src="../docs/media/desktop-macos.png" width="470" alt="OpenMobileController on Mac with Follow iPhone selected">
+
+Open the **OpenMobileController** desktop app. If you're running the source instead,
 use a Python installation with Tk:
 
 ```sh
 python3 desktop/open_controller_gui.py
 ```
 
-1. Plug in and unlock your iPhone, then open OpenController on it.
+1. Plug in and unlock your iPhone, then open OpenMobileController on it.
 2. Select **Keyboard**, **Gamepad** (experimental), **Trackpad**,
    **Tablet**, or **MIDI**. The source app offers Trackpad on macOS, Windows
    and Linux. Tablet and MIDI are available on macOS and Windows.
@@ -54,7 +56,7 @@ python3 desktop/open_controller_gui.py
 3. Enter the phone's six-digit code. Choose **Test Input** (called
    **Preview MIDI** in MIDI mode) to check the connection without sending
    input, or **Enable** to send live input in the selected mode.
-4. Use **Stop** or unplug to release any input OpenController was holding.
+4. Use **Stop** or unplug to release any input OpenMobileController was holding.
 
 The desktop app starts and stops `iproxy` automatically if installed. On macOS,
 `brew install libusbmuxd` installs it. If you've started `iproxy` yourself on
@@ -64,7 +66,7 @@ permissions on its own, or listen on your network.
 
 On Mac, the app shows read-only Accessibility status for its current process.
 Choose **Allow Input Control…** to explicitly request permission and open
-System Settings if needed. Enable OpenController (or the Python launcher when
+System Settings if needed. Enable OpenMobileController (or the Python launcher when
 running from source) in **Privacy & Security → Accessibility**, then return
 and try Enable again. macOS may require restarting the app after changing
 permission; Test Input never requests or needs it. Windows games may ignore
@@ -137,9 +139,9 @@ From the repository root:
 
 ```sh
 python3 desktop/build_portable.py --output desktop/dist
-python3 desktop/dist/open-controller.pyz --help
-python3 desktop/smoke_portable.py desktop/dist/open-controller.pyz
-python3 desktop/dist/open-controller-monitor.pyz
+python3 desktop/dist/open-mobile-controller.pyz --help
+python3 desktop/smoke_portable.py desktop/dist/open-mobile-controller.pyz
+python3 desktop/dist/open-mobile-controller-monitor.pyz
 ```
 
 The two portable archives require Python 3.10 or later on macOS, Windows, or Linux.
@@ -148,9 +150,9 @@ graphical session. Linux key output from the portable CLI still needs evdev and
 existing uinput access. The phone still needs the separate USB forwarding step;
 neither package includes iproxy. The desktop app starts it when it is installed.
 
-The manually triggered **OpenController desktop builds** workflow produces
-`OpenController-Windows-x64.exe`, `OpenController-Linux-x64.tar.gz`, and
-`OpenController-macOS-arm64.dmg` (containing `OpenController.app`), and tests the
+The manually triggered **OpenMobileController desktop builds** workflow produces
+`OpenMobileController-Windows-x64.exe`, `OpenMobileController-Linux-x64.tar.gz`, and
+`OpenMobileController-macOS-arm64.dmg` (containing `OpenMobileController.app`), and tests the
 portable archives. The macOS app is ad-hoc signed, not notarized; Gatekeeper
 may still block it until you explicitly allow that app. These are not
 installers and do not establish compatibility with all OS versions or
@@ -162,10 +164,12 @@ check in a logged-in desktop session.
 
 Use the current iOS and desktop source builds for Piano and Drums. Connect over USB [as above](#desktop-app) and choose **MIDI** on both devices. **Preview MIDI** shows note numbers without playing them. If you preview first, click **Stop** and re-enter the code.
 
-1. On **Windows**, create a virtual MIDI port called `OpenController` in a utility such as [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html). Keep it running. Click **Refresh** in OpenController and select that port. On **Mac**, the app creates its own **OpenController MIDI** input when you connect.
+1. On **Windows**, create a virtual MIDI port called `OpenMobileController` in a utility such as [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html). Keep it running. Click **Refresh** in OpenMobileController and select that port. On **Mac**, the app creates its own **OpenMobileController MIDI** input when you connect.
 2. Enter the pairing code and click **Enable MIDI**. In FL Studio, open [Options → MIDI settings](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/envsettings_midi.htm). Under **Input**, select the port, choose **(generic controller)** and turn on **Enable**. Leave the matching **Output** off to avoid feedback.
 3. Select an instrument in the Channel Rack. Try **Piano** on your phone. The first white key plays middle C (MIDI 60). Tap **− Oct** to drop to 48.
 4. For drums, load [FPC](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/FPC.htm) and choose **Drums** on your phone. With a 4 × 4 grid, use **Map notes for entire bank** in FPC and tap pads 1–16 in order, starting at the bottom left. Save the note layout in FPC. For a second bank, change **Note 36** to **52** and repeat for bank B.
+
+If you used the previous Mac build, enable **OpenMobileController MIDI** in FL Studio in place of **OpenController MIDI**. On Windows, you can keep your existing virtual port.
 
 To play on Windows without a DAW, select **Microsoft GS Wavetable Synth** if available. This plays drums on channel 10. For FL Studio, use the virtual port so both instruments go to your chosen channel.
 
@@ -202,19 +206,21 @@ If CoreMIDI reports `-10833`, retry from Terminal while logged into your Mac. MI
 
 ### Native GUI downloads
 
-- **Windows x64:** Download and run `OpenController-Windows-x64.exe`. No Python
+For older downloads, use the same instructions with `OpenController` in place of `OpenMobileController` in file and folder names.
+
+- **Windows x64:** Download and run `OpenMobileController-Windows-x64.exe`. No Python
   installation is required. You still need a working USB device setup with
   `iproxy`; if using an existing local proxy, check **Use existing USB helper**.
-- **Linux x64:** Extract `OpenController-Linux-x64.tar.gz` and run
-  `./OpenController/OpenController` from the extracted directory. Keep the
+- **Linux x64:** Extract `OpenMobileController-Linux-x64.tar.gz` and run
+  `./OpenMobileController/OpenMobileController` from the extracted directory. Keep the
   bundled files together. Built on Ubuntu 22.04 for a compatible glibc-based
   desktop with an available X11/XWayland display. No system Python is required.
   The package bundles `evdev`. Live Keyboard, relative Trackpad and experimental
   Gamepad require write access to `/dev/uinput`. Use **Test Input** without
   that permission. Install your distribution's `iproxy` separately or use an
   existing local proxy. Live absolute Tablet is not supported.
-- **macOS arm64:** Open `OpenController-macOS-arm64.dmg` and copy
-  `OpenController.app` to **Applications**, then launch the copy. macOS may
+- **macOS arm64:** Open `OpenMobileController-macOS-arm64.dmg` and copy
+  `OpenMobileController.app` to **Applications**, then launch the copy. macOS may
   block this unnotarized preview on first launch. Check the release checksum
   before using any per-app approval; leave system-wide protections enabled.
   For live Keyboard, Trackpad or Tablet, use **Allow Input Control…** to grant

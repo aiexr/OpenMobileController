@@ -24,9 +24,9 @@ javac --release 8 -classpath "$platform" -d "$tmp/classes" src/org/opencontrolle
 "$tools/zipalign" -f 4 "$tmp/unsigned.apk" "$tmp/aligned.apk"
 if [[ ! -f "$out/debug.keystore" ]]; then
   keytool -genkeypair -keystore "$out/debug.keystore" -storepass android -keypass android \
-    -alias androiddebugkey -dname "CN=OpenController Android Preview" -keyalg RSA -keysize 2048 -validity 3650
+    -alias androiddebugkey -dname "CN=OpenMobileController Android Preview" -keyalg RSA -keysize 2048 -validity 3650
 fi
 "$tools/apksigner" sign --ks "$out/debug.keystore" --ks-key-alias androiddebugkey \
-  --ks-pass pass:android --key-pass pass:android --out "$out/OpenController-preview.apk" "$tmp/aligned.apk"
-"$tools/apksigner" verify "$out/OpenController-preview.apk"
-printf 'Debug APK: %s/OpenController-preview.apk\n' "$out"
+  --ks-pass pass:android --key-pass pass:android --out "$out/OpenMobileController-preview.apk" "$tmp/aligned.apk"
+"$tools/apksigner" verify "$out/OpenMobileController-preview.apk"
+printf 'Debug APK: %s/OpenMobileController-preview.apk\n' "$out"

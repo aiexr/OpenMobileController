@@ -1,4 +1,4 @@
-"""Pair an iPhone over USB and test or play with OpenController."""
+"""Pair an iPhone over USB and test or play with OpenMobileController."""
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager, nullcontext
@@ -73,14 +73,14 @@ def session_status_after(session: DesktopSession, error: Exception | None) -> st
         if session.mode in ("trackpad", "tablet"):
             mode += " (Trackpad and Tablet must match on both devices)"
         return (
-            "The USB helper answered, but OpenController on your iPhone didn't pair. "
-            f"Unlock your iPhone, open OpenController, select {mode}, and re-enter the six-digit code. "
+            "The USB helper answered, but OpenMobileController on your iPhone didn't pair. "
+            f"Unlock your iPhone, open OpenMobileController, select {mode}, and re-enter the six-digit code. "
             "If it still won't pair, try reconnecting the USB cable."
         )
     if session.paired.is_set() and (error is None or isinstance(error, ConnectionError)):
         return "iPhone disconnected. Unlock it, check the cable, and reconnect."
     if isinstance(error, TimeoutError) and session.paired.is_set():
-        return "The iPhone stopped responding. Bring OpenController to the front and reconnect."
+        return "The iPhone stopped responding. Bring OpenMobileController to the front and reconnect."
     if error:
         return str(error)
     return "Disconnected."
@@ -93,7 +93,7 @@ def request_input_control() -> str:
         return "Input control allowed."
     subprocess.Popen(["/usr/bin/open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"])
     return (
-        "In System Settings → Privacy & Security → Accessibility, enable OpenController "
+        "In System Settings → Privacy & Security → Accessibility, enable OpenMobileController "
         "(or the Python launcher when running from source), then return and try Enable again. "
         "Test Input needs no permission."
     )
@@ -455,10 +455,10 @@ def main() -> int:
     try:
         root = tk.Tk()
     except tk.TclError as exc:
-        print(f"Could not open the OpenController window: {exc}", file=sys.stderr)
+        print(f"Could not open the OpenMobileController window: {exc}", file=sys.stderr)
         return 1
 
-    root.title("OpenController")
+    root.title("OpenMobileController")
     root.minsize(470, 390)
     root.columnconfigure(0, weight=1)
     frame = ttk.Frame(root, padding=22)
@@ -694,7 +694,7 @@ def main() -> int:
                     "trackpad": "Trackpad on. Move a finger on your phone.",
                     "tablet": "Tablet on. Touch to point and draw.",
                     "midi": (f"Live MIDI on. Sending to {session.midi_port[1]}." if session.midi_port
-                             else "Live MIDI on. Enable OpenController MIDI in your DAW."),
+                             else "Live MIDI on. Enable OpenMobileController MIDI in your DAW."),
                     "gamepad": "Gamepad connected. Live controller output enabled.",
                     "slider": "Air Bar connected. Slider and air input enabled.",
                 }
@@ -740,7 +740,7 @@ def main() -> int:
         if future is None:
             root.destroy()
 
-    ttk.Label(frame, text="OpenController", font=("TkDefaultFont", 23, "bold")).grid(sticky="w")
+    ttk.Label(frame, text="OpenMobileController", font=("TkDefaultFont", 23, "bold")).grid(sticky="w")
     ttk.Label(frame, text="Plug in your iPhone, open the app, and enter its code.").grid(sticky="w", pady=(6, 14))
     ttk.Label(frame, text="Output").grid(sticky="w")
     mode_picker = ttk.Combobox(frame, textvariable=mode, values=tuple(modes), width=18, state="readonly")
@@ -869,7 +869,7 @@ def main() -> int:
                 "For FL Studio, select a virtual port here and enable it under MIDI settings → Input. "
                 "For standalone sound, choose Microsoft GS Wavetable Synth."
                 if host == "Windows" else
-                "Click Enable MIDI, then enable OpenController MIDI under FL Studio’s MIDI settings → Input."
+                "Click Enable MIDI, then enable OpenMobileController MIDI under FL Studio’s MIDI settings → Input."
             ),
         }[chosen])
         if midi_options is not None:
