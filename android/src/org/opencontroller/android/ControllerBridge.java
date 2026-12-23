@@ -19,6 +19,7 @@ final class ControllerBridge {
     private static final String END = "";
     interface Status { void changed(String message, Session session); }
 
+    private final Layout.Mode mode;
     private final int port;
     private final String code;
     private final Status status;
@@ -27,11 +28,12 @@ final class ControllerBridge {
     private ArrayBlockingQueue<String> output;
     private boolean stopped;
 
-    ControllerBridge(int port, Status status) {
-        this(port, String.format(Locale.ROOT, "%06d", new SecureRandom().nextInt(1_000_000)), status);
+    ControllerBridge(int port, Layout.Mode mode, Status status) {
+        this(port, mode, String.format(Locale.ROOT, "%06d", new SecureRandom().nextInt(1_000_000)), status);
     }
 
-    ControllerBridge(int port, String code, Status status) {
+    ControllerBridge(int port, Layout.Mode mode, String code, Status status) {
+        this.mode = mode;
         this.port = port;
         this.code = code;
         this.status = status;
@@ -75,7 +77,7 @@ final class ControllerBridge {
             InputStream in = socket.getInputStream();
             OutputStream out = socket.getOutputStream();
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
-            String reply = readGreeting(code, () -> {
+            String reply = readGreeting(mode, code, () -> {
                 long remaining = deadline - System.nanoTime();
                 if (remaining <= 0) return -1;
                 socket.setSoTimeout((int) Math.max(1, TimeUnit.NANOSECONDS.toMillis(remaining)));
@@ -85,7 +87,7 @@ final class ControllerBridge {
             socket.setSoTimeout(0);
             synchronized (this) {
                 if (stopped || peer != socket) return;
-                output = new ArrayBlockingQueue<>(96);
+                output = new ArrayBlockingQueue<>(256);
                 output.add(reply);
                 ArrayBlockingQueue<String> frames = output;
                 worker("OC writer", () -> writeFrames(socket, out, frames));
@@ -112,7 +114,7 @@ final class ControllerBridge {
     private void writeFrames(Socket socket, OutputStream out, ArrayBlockingQueue<String> frames) {
         try {
             while (true) {
-                String frame = frames.poll(1, TimeUnit.SECONDS);
+                String frame = frames.poll(mode == Layout.Mode.ORBIT ? 33 : 1000, TimeUnit.MILLISECONDS);
                 if (END.equals(frame)) return;
                 out.write((frame == null ? "P\n" : frame).getBytes(StandardCharsets.US_ASCII));
                 out.flush();
@@ -126,22 +128,15 @@ final class ControllerBridge {
 
     interface ByteReader { int read() throws IOException; }
 
-    static String readGreeting(String code, ByteReader in) throws IOException {
+    static String readGreeting(Layout.Mode selected, String code, ByteReader in) throws IOException {
         if (in.read() != 'O' || in.read() != 'C') return null;
         int mode = in.read();
-        if (mode != '1' && mode != 'A') return null;
+        if (mode != selected.protocol && mode != 'A') return null;
         for (byte expected : (" " + code + "\n").getBytes(StandardCharsets.US_ASCII)) {
             if (in.read() != expected) return null;
         }
-        return mode == 'A' ? "OK keyboard\n" : "OK\n";
-    }
-
-    static String keyFrame(String key, boolean down) {
-        switch (key) {
-            case "KeyD": case "KeyF": case "KeyJ": case "KeyK":
-                return (down ? "D " : "U ") + key + "\n";
-            default: return null;
-        }
+        if (mode == 'A') return "OK " + selected.name().toLowerCase(Locale.ROOT) + "\n";
+        return selected == Layout.Mode.MIDI ? "OK midi\n" : "OK\n";
     }
 
     // UI callbacks can lag behind a reconnect. Only the session that received
@@ -151,14 +146,8 @@ final class ControllerBridge {
 
         private Session(ArrayBlockingQueue<String> frames) { this.frames = frames; }
 
-        void key(String key, boolean down) {
-            String frame = keyFrame(key, down);
-            if (frame != null) emit(frame);
-        }
-
-        void releaseAll() { emit("R\n"); }
-
-        private void emit(String frame) {
+        void send(Layout.Mode source, String frame) {
+            if (source != mode) return;
             synchronized (ControllerBridge.this) {
                 if (!stopped && output == frames && !frames.offer(frame)) close(peer);
             }

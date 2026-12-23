@@ -2,51 +2,54 @@
 
 # OpenMobileController
 
-Use your iPhone or iPad as a wired controller for your computer.
+Use your phone or tablet as a USB controller for Mac, Windows or Linux.
 
-<img src="docs/media/ios-4k.png" width="820" alt="4K layout with D, F, J and K pads on iPhone">
+[Android APK](https://github.com/aiexr/OpenMobileController/releases/download/mobile-v0.2.1/OpenMobileController.apk) · [iPhone and iPad](https://testflight.apple.com/join/wZzAumdm) · [Desktop client](https://github.com/aiexr/OpenMobileController/releases/download/desktop-v0.2.0/OpenMobileController-Desktop.zip)
 
 ## Features
 
-- **Rhythm games** — 4K, 7K, Taiko, IIDX, SDVX and [Air Bar](docs/gamepad.md#air-bar), each with its own key bindings
-- **[Gamepad](docs/gamepad.md#arcade-layouts)** — dual sticks, analog SDVX lasers and IIDX scratch on Windows and Linux
-- **[Tablet](desktop/README.md#trackpad-and-tablet-on-macos-and-windows)** — aim in osu! with Apple Pencil on iPad. Adjust the active area and [import OpenTabletDriver settings](desktop/README.md#import-opentabletdriver-settings) on Mac or Windows
-- **[MIDI](desktop/README.md#midi-in-fl-studio)** — piano with octave buttons and a resizable drum grid for FL Studio on Mac and Windows
-- **[Trackpad](desktop/README.md#trackpad-and-tablet-on-macos-and-windows)** — tap to click, scroll with two fingers or aim by tilting your phone
-- **[Orbit](desktop/README.md#orbit)** — multitouch for circular playfields on Windows (experimental, requires an iOS build from source)
+- **Rhythm games** — Remap the keys for 4K, 7K, Taiko, IIDX, SDVX and [Air Bar](docs/gamepad.md#air-bar).
+- **[Tablet](desktop/README.md#trackpad-and-tablet-on-macos-and-windows)** — Aim in osu! with Apple Pencil on iPad. Set the active area, map it to part of your screen or [import an OpenTabletDriver profile](desktop/README.md#import-opentabletdriver-settings).
+- **[MIDI](desktop/README.md#midi-in-fl-studio)** — Play piano or drums in FL Studio. Jump between octaves or resize the drum grid up to 8×8.
+- **[Gamepad](docs/gamepad.md#arcade-layouts)** — Use dual sticks, analog SDVX lasers or an IIDX turntable on Windows and Linux.
+- **[Trackpad](desktop/README.md#trackpad-and-tablet-on-macos-and-windows)** — Tap to click, scroll with two fingers or tilt your phone to aim.
+- **[Orbit](desktop/README.md#orbit)** — Send multiple touches to a circular playfield on Windows. Experimental. Available in the Android APK and iOS source builds.
 
-**Online play** — Tablet mode hasn’t been tested while playing osu! online. None of the modes have been reviewed or tested with anti-cheat software, so compatibility is unknown.
+Tablet and MIDI output work on Mac and Windows. [All supported outputs](desktop/README.md#connect)
+
+**Online play** — Tablet hasn’t been tested in osu! online. No mode has been reviewed or tested with anti-cheat software. Compatibility is unknown.
+
+## Screenshots
+
+### iOS
+
+<a href="docs/media/ios-4k.png"><img src="docs/media/ios-4k.png" width="32%" alt="4K pads"></a>
+<a href="docs/media/ios-sdvx.png"><img src="docs/media/ios-sdvx.png" width="32%" alt="SDVX buttons and lasers"></a>
+<a href="docs/media/ios-tablet.png"><img src="docs/media/ios-tablet.png" width="32%" alt="Tablet active area"></a>
+
+### Android
+
+<a href="docs/media/android-drums.png"><img src="docs/media/android-drums.png" width="49%" alt="MIDI drum pads"></a>
+<a href="docs/media/android-piano.png"><img src="docs/media/android-piano.png" width="49%" alt="Piano keyboard and octave controls"></a>
 
 ## Installation
 
-The mobile app sends your input. The desktop client connects to it over USB.
+### Phone or tablet · Server
 
-| Device | What to install |
-| --- | --- |
-| **Phone or tablet · Server** | [TestFlight for iPhone and iPad](https://testflight.apple.com/join/wZzAumdm) (iOS 16+) or [mobile source](https://github.com/aiexr/OpenMobileController/releases/tag/mobile-v0.2.0) |
-| **Computer · Client** | [Download the desktop client](https://github.com/aiexr/OpenMobileController/releases/download/desktop-v0.2.0/OpenMobileController-Desktop.zip) for Mac, Windows or Linux. Requires Python 3.10+ and Tk. |
+- **Android 11+** — [Download OpenMobileController.apk](https://github.com/aiexr/OpenMobileController/releases/download/mobile-v0.2.1/OpenMobileController.apk). Open it in Downloads, tap **Install**, then [set up USB debugging and ADB](android/README.md#install-and-connect).
+- **iPhone or iPad · iOS 16+** — [Join the beta in TestFlight](https://testflight.apple.com/join/wZzAumdm) and tap **Install**.
 
-**Android 11+** — The [Android preview](android/README.md) supports D, F, J and K over ADB. It requires a source build and USB debugging. More layouts are planned.
+### Computer · Client
 
-### Start the desktop client
-
-For iPhone and iPad, [install `iproxy`](desktop/README.md#desktop-app) on your computer. On Mac, run `brew install libusbmuxd`.
-
-Unzip the desktop client and run the following command from the extracted folder.
-
-| Mac or Linux | Windows |
-| --- | --- |
-| `python3 open-mobile-controller-monitor.pyz` | `py -3 open-mobile-controller-monitor.pyz` |
+[Download the desktop client](https://github.com/aiexr/OpenMobileController/releases/download/desktop-v0.2.0/OpenMobileController-Desktop.zip), unzip it and [run it on your computer](desktop/README.md#desktop-app). You’ll need Python 3.10+ with Tk and either ADB for Android or iproxy for Apple devices.
 
 ### Connect over USB
 
-1. Plug in your phone or tablet, unlock it and open OpenMobileController. Tap **Trust** if prompted.
-2. Enter the six-digit code from the mobile app in the desktop client.
-3. For **4K**, choose **Keyboard → Enable Keyboard** on the computer. For **Tablet** or **MIDI**, select the same mode on both devices and click **Enable Tablet** or **Enable MIDI**.
+1. Plug in your device and open OpenMobileController. Tap the layout name to switch controls.
+2. Enter the six-digit code in the desktop client. For Android, check **Options → Use existing USB helper**.
+3. Choose the matching **Output** and click **Enable**. For 4K, choose **Keyboard → Enable Keyboard**.
 
-**4K** defaults to **D F J K**. To change a key, tap **4K → Edit bindings** on TestFlight build 13. Newer source builds put **Edit bindings** in the top bar.
-
-[All input modes](docs/output-modes.md) · [USB setup](docs/usb-quickstart.md) · [Build from source](desktop/README.md#desktop-app)
+[Android setup](android/README.md) · [iPhone and iPad setup](ios/README.md) · [Desktop setup](desktop/README.md)
 
 ## License
 

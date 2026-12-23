@@ -1,4 +1,6 @@
-# First USB test
+# USB connection
+
+For Android, follow [Connect with ADB](../android/README.md#install-and-connect). The steps below cover iPhone and iPad.
 
 Install OpenMobileController on your computer and your iPhone or iPad (iOS 16+).
 [Open in TestFlight](https://testflight.apple.com/join/wZzAumdm) on your iPhone or iPad, or

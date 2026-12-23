@@ -1,35 +1,50 @@
-# Android preview
+# Android
 
-Four pads on Android 11 or newer. **D F J K** supports chords. Each finger holds its original key until it lifts. Leaving the app releases all four keys.
-
-The Android app runs the **server**. The [desktop client](../desktop/README.md) receives input over USB. The preview only includes 4K. The other layouts are planned.
-
-## Build
-
-The [mobile source download](https://github.com/aiexr/OpenMobileController/releases/tag/mobile-v0.2.0) includes the app and build script. From the extracted folder, run the following command with JDK 17+, Android SDK Platform 36, Build Tools 35.0.0 and `zip` installed.
-
-```sh
-bash android/build-preview.sh
-```
-
-The script writes a debug-signed `android/.build/OpenMobileController-preview.apk`. It looks for the SDK in `~/Library/Android/sdk` on Mac. Set `ANDROID_HOME` or `ANDROID_SDK_ROOT` for another location and `ANDROID_BUILD_TOOLS` for another installed toolset.
+[Download OpenMobileController.apk](https://github.com/aiexr/OpenMobileController/releases/download/mobile-v0.2.1/OpenMobileController.apk) · [Desktop client](../desktop/README.md#desktop-app)
 
 ## Install and connect
 
-1. Install [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools) on the computer.
-2. Turn on USB debugging, plug in the phone and authorize your own computer.
-3. Install the APK and forward the USB connection. Skip the first command if you already installed the APK on the phone.
+1. On a phone or tablet running Android 11 or newer, open the APK in **Downloads** and tap **Install**. If prompted, allow installs from that browser or file manager. You can turn this permission off afterward.
+2. On your computer, download and extract [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools). Open a terminal in the extracted folder.
+3. On Android, turn on **Developer options → USB debugging**. Connect a USB data cable and authorize your computer.
+4. Forward the app’s port. Run this again whenever you reconnect the cable.
 
-   ```sh
-   adb -d install -r android/.build/OpenMobileController-preview.apk
-   adb -d forward tcp:47823 tcp:47823
+   **Windows PowerShell**
+
+   ```powershell
+   .\adb.exe -d forward tcp:47823 tcp:47823
    ```
 
-4. Open **OpenMobileController Preview**. In the desktop client, turn on **Options → Use existing USB helper** and enter the code from the phone.
-5. Choose **Keyboard → Enable Keyboard** to play. **Follow device → Test Input** previews the keys without typing.
+   **Mac or Linux**
 
-Keep the phone app open. After reconnecting the cable, run the forwarding command again. Only one helper can use port 47823 at a time.
+   ```sh
+   ./adb -d forward tcp:47823 tcp:47823
+   ```
 
-When finished, run `adb -d forward --remove tcp:47823` and turn off USB debugging if you no longer need it.
+5. Open OpenMobileController on Android and keep it open. In the [desktop client](../desktop/README.md#desktop-app), check **Options → Use existing USB helper** and enter the six-digit code.
+6. Choose an [output](../desktop/README.md#connect) and click **Enable**. For 4K, choose **Keyboard → Enable Keyboard**.
 
-[Android bridge checks](../docs/development.md#android)
+Turn off USB debugging when you’re finished. If an older debug build blocks installation, uninstall that build first. Uninstalling clears its settings.
+
+## Controls
+
+Tap the layout name at the top left. **Edit keys** saves bindings for the current layout. Assigning a key that’s already in use swaps the two controls.
+
+- **4K, 7K and Taiko** — Turn on **Slide** to trigger each pad your finger crosses.
+- **IIDX and SDVX** — Choose **Settings → Output → Controller** for analog scratch or lasers.
+- **Air Bar** — Swipe up for air. Use **Slider I/O** with a [compatible Windows reader](../docs/gamepad.md#air-bar).
+- **Orbit** — Touch or slide around the circle. Set **Display Area** on Windows.
+- **Gamepad** — Drag either stick and use the D-pad, face buttons and triggers.
+- **Tablet** — Set **Tablet Area** on Android and **Display Area** on the computer. Stylus hover needs a compatible device.
+- **Trackpad** — Tap with two fingers to right-click or drag them to scroll.
+- **MIDI** — Choose **Piano** to shift octaves or **Drums** to change the grid size and first note. [FL Studio setup](../desktop/README.md#midi-in-fl-studio)
+
+## Build
+
+Install JDK 17+, Android SDK Platform 36, Build Tools 35.0.0 and zip. Set ANDROID_HOME if the SDK is outside ~/Library/Android/sdk. From the repository root, run
+
+```sh
+bash android/build.sh
+```
+
+The debug APK is in android/.build/OpenMobileController-debug.apk. [Android tests](../docs/development.md#android)

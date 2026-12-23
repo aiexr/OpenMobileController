@@ -1,18 +1,18 @@
 # Gamepad mode
 
-Select **Gamepad** in the iPhone layout menu. The landscape deck has ABXY, a four-button D-pad, two analog sticks, LB/RB, digital LT/RT, and Back/Start. Each finger owns the control it touches first. A stick starts centered at the finger's landing point and moves on both axes as you drag; lift to center it. Buttons stay held until you lift, even if you slide across another control. Use separate fingers to combine controls, including D-pad directions. Per-layout **Tap haptics** are optional.
+Select **Gamepad** in the mobile layout menu. The landscape deck has ABXY, a four-button D-pad, two analog sticks, LB/RB, digital LT/RT, and Back/Start. Each finger owns the control it touches first. A stick starts centered at the finger's landing point and moves on both axes as you drag; lift to center it. Buttons stay held until you lift, even if you slide across another control. Use separate fingers to combine controls, including D-pad directions. Per-layout **Tap haptics** are optional.
 
 ## Desktop app
 
-1. Connect the unlocked iPhone by USB, trust your computer if asked, and keep OpenMobileController in the foreground.
-2. Open the [desktop app](../desktop/README.md#desktop-app). It starts `iproxy` if installed. If you already forward local port `47823` to the phone, check **Options → Use existing USB helper**.
+1. Connect your device over USB. On Android, [forward the port with ADB](../android/README.md#install-and-connect). On iPhone or iPad, tap **Trust** if prompted.
+2. Open the [desktop app](../desktop/README.md#desktop-app). For Apple devices it starts `iproxy` if installed. If you already forward local port `47823` to the phone, check **Options → Use existing USB helper**.
 3. Choose **Gamepad**, enter the six-digit code from the phone, and click **Test Input**. Press a button or move a stick to see it on your computer.
 
 Mac supports preview only. Windows uses vJoy device 1. On Linux, click **Stop**, re-enter the code, and click **Enable Gamepad** to play. The Linux package includes `evdev`; live output requires write access to `/dev/uinput`. Preview does not. None of the native packages require a separate Python installation.
 
 ## Arcade layouts
 
-Pick **SDVX** or **IIDX**, tap the sliders beside the layout name and choose **Output → Controller**. In the current desktop source app choose **Gamepad**, enter the code and click **Enable Gamepad**. Switching from Keyboard to Controller requires reconnecting. Switch back to Keyboard to show **Edit bindings** in the top bar.
+Pick **SDVX** or **IIDX**, open **Settings** on Android or tap the sliders on iOS and choose **Output → Controller**. On the desktop choose **Gamepad**, enter the code and click **Enable Gamepad**. Switching from Keyboard to Controller requires reconnecting. Switch back to Keyboard to show **Edit keys** or **Edit bindings**.
 
 On Windows, configure [vJoy](https://github.com/shauleiz/vJoy) device 1 with X and Y axes and at least seven buttons. The receiver looks for `vJoyInterface.dll` in `%ProgramFiles%\vJoy\x64`. For the full Gamepad layout, enable Rx and Ry and 14 buttons. On Linux, use the uinput setup below.
 

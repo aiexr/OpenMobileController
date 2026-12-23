@@ -40,7 +40,9 @@ The wire check pairs Swift fixtures with the Python receiver. It covers fragment
 
 ## Android
 
-[Build the APK](../android/README.md#build), then run `bash android/test-bridge.sh --socket` for pairing, key presses, heartbeat and shutdown on loopback. Omit `--socket` to run the fixtures alone.
+[Build the APK](../android/README.md#build), then run `bash android/test-bridge.sh --socket` to check all layouts and exercise pairing, heartbeat and shutdown on loopback. Omit `--socket` for the layout and protocol fixtures alone.
+
+For a signed build, set OMC_ANDROID_KEYSTORE to an absolute keystore path and supply OMC_ANDROID_KEY_PASSWORD through the environment. Run `bash android/build.sh --release`. The script requires the openmobilecontroller alias and uses the same password for the key and store.
 
 ## Recording in FL Studio
 
