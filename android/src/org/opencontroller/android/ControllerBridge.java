@@ -75,17 +75,18 @@ final class ControllerBridge {
             InputStream in = socket.getInputStream();
             OutputStream out = socket.getOutputStream();
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
-            if (!readGreeting(code, () -> {
+            String reply = readGreeting(code, () -> {
                 long remaining = deadline - System.nanoTime();
                 if (remaining <= 0) return -1;
                 socket.setSoTimeout((int) Math.max(1, TimeUnit.NANOSECONDS.toMillis(remaining)));
                 return in.read();
-            })) return;
+            });
+            if (reply == null) return;
             socket.setSoTimeout(0);
             synchronized (this) {
                 if (stopped || peer != socket) return;
                 output = new ArrayBlockingQueue<>(96);
-                output.add("OK\n");
+                output.add(reply);
                 ArrayBlockingQueue<String> frames = output;
                 worker("OC writer", () -> writeFrames(socket, out, frames));
                 status.changed("USB companion connected", new Session(frames));
@@ -125,11 +126,14 @@ final class ControllerBridge {
 
     interface ByteReader { int read() throws IOException; }
 
-    static boolean readGreeting(String code, ByteReader in) throws IOException {
-        for (byte expected : ("OC1 " + code + "\n").getBytes(StandardCharsets.US_ASCII)) {
-            if (in.read() != expected) return false;
+    static String readGreeting(String code, ByteReader in) throws IOException {
+        if (in.read() != 'O' || in.read() != 'C') return null;
+        int mode = in.read();
+        if (mode != '1' && mode != 'A') return null;
+        for (byte expected : (" " + code + "\n").getBytes(StandardCharsets.US_ASCII)) {
+            if (in.read() != expected) return null;
         }
-        return true;
+        return mode == 'A' ? "OK keyboard\n" : "OK\n";
     }
 
     static String keyFrame(String key, boolean down) {

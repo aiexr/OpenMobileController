@@ -87,7 +87,7 @@ jobs:
             throw "OpenMobileController.exe startup timed out"
           }
           if ($process.ExitCode -ne 0 -or -not (Test-Path $stamp) -or (Get-Content $stamp) -ne "OK") {
-            throw "The Windows package did not pass its Follow iPhone startup and mode checks."
+            throw "The Windows package did not pass its Follow device startup and mode checks."
           }
       - name: Launch packaged Linux GUI
         if: runner.os == 'Linux'

@@ -21,12 +21,12 @@ def check_packaged_window(root, ttk, host: str) -> None:
     picker = pickers[0]
     allowed = tuple(root.tk.splitlist(picker.cget("values")))
     expected = {
-        "Windows": ("Follow iPhone", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad", "Air Bar", "Orbit"),
-        "Linux": ("Follow iPhone", "Keyboard", "Trackpad", "Gamepad"),
-        "Darwin": ("Follow iPhone", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad"),
+        "Windows": ("Follow device", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad", "Air Bar", "Orbit"),
+        "Linux": ("Follow device", "Keyboard", "Trackpad", "Gamepad"),
+        "Darwin": ("Follow device", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad"),
     }[host]
-    if allowed != expected or picker.get() != "Follow iPhone":
-        raise RuntimeError("This package has the wrong modes or does not default to Follow iPhone.")
+    if allowed != expected or picker.get() != "Follow device":
+        raise RuntimeError("This package has the wrong modes or does not default to Follow device.")
 
     def button(label):
         matches = [widget for widget in widgets if isinstance(widget, ttk.Button) and widget.cget("text") == label]
@@ -35,7 +35,7 @@ def check_packaged_window(root, ttk, host: str) -> None:
         return matches[0]
 
     if not button("Preview only").instate(("disabled",)) or button("Test Input").instate(("disabled",)):
-        raise RuntimeError("Follow iPhone must offer Test Input only.")
+        raise RuntimeError("Follow device must offer Test Input only.")
     demo = button("Try without a phone")
     if (not button("Test Input").winfo_ismapped() or button("Preview only").winfo_ismapped()
             or button("Stop").winfo_ismapped() or demo.winfo_ismapped()):

@@ -12,10 +12,12 @@ import java.util.concurrent.TimeUnit;
 
 public final class BridgeTest {
     public static void main(String[] ignored) throws Exception {
-        for (String bad : new String[]{"OC2 012345\n", "OC1 999999\n", "OC1 012345\r\n", "OC1 01234"}) {
-            require(!greeting(bad), "malformed or mismatched greeting accepted");
+        for (String bad : new String[]{"OC2 012345\n", "OC1 999999\n", "OC1 012345\r\n", "OC1 01234",
+                                       "OCA 999999\n", "OCA 012345\r\n", "OCA 01234"}) {
+            require(greeting(bad) == null, "malformed or mismatched greeting accepted");
         }
-        require(greeting("OC1 012345\n"), "valid greeting rejected");
+        require("OK\n".equals(greeting("OC1 012345\n")), "valid greeting rejected");
+        require("OK keyboard\n".equals(greeting("OCA 012345\n")), "missing preview mode");
         for (String key : new String[]{"KeyD", "KeyF", "KeyJ", "KeyK"}) {
             require(("D " + key + "\n").equals(ControllerBridge.keyFrame(key, true)), "wrong down");
             require(("U " + key + "\n").equals(ControllerBridge.keyFrame(key, false)), "wrong up");
@@ -46,7 +48,10 @@ public final class BridgeTest {
             }
             ControllerBridge.Session previous;
             try (Socket first = new Socket("127.0.0.1", port)) {
-                send(first, "OC1 012345\n");
+                first.setSoTimeout(1000);
+                send(first, "OCA 012345\n");
+                require("OK keyboard".equals(new BufferedReader(new InputStreamReader(
+                    first.getInputStream(), StandardCharsets.US_ASCII)).readLine()), "preview discovery failed");
                 previous = pairs.poll(1, TimeUnit.SECONDS);
                 require(previous != null, "first pairing failed");
             }
@@ -90,7 +95,7 @@ public final class BridgeTest {
         }
     }
 
-    private static boolean greeting(String line) throws Exception {
+    private static String greeting(String line) throws Exception {
         ByteArrayInputStream stream = new ByteArrayInputStream(line.getBytes(StandardCharsets.US_ASCII));
         return ControllerBridge.readGreeting("012345", stream::read);
     }

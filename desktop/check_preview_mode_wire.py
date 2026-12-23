@@ -60,7 +60,7 @@ def check(scenarios: list[dict[str, str]]) -> None:
         assert session.detected_mode == detected, (mode, session.detected_mode)
         assert session.last_input_status() == expected[detected or mode], (mode, session.last_input_status())
         assert not pending, mode
-        print(f"PASS {mode}" if not detected else f"PASS Follow iPhone → {detected}")
+        print(f"PASS {mode}" if not detected else f"PASS Follow device → {detected}")
 
 
 if __name__ == "__main__":

@@ -164,7 +164,7 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False, use_midi=Fa
 
     def flow(root):
         masked = next(w for w in root.widgets if w.options.get("show") == "•")
-        assert root.has("Follow iPhone") and root.find("Preview only").disabled
+        assert root.has("Follow device") and root.find("Preview only").disabled
         root.find("Options").click()
         root.find("Use existing USB helper").options["variable"].set(True)
         masked.variable.set("024681")
@@ -217,7 +217,7 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False, use_midi=Fa
         assert root.has("Choose Test Input to reconnect")
         assert not setup.visible and setup.disabled
         setup.command()
-        assert root.has("Follow iPhone") and play.disabled
+        assert root.has("Follow device") and play.disabled
         test.click()
         root.until(lambda: root.has("Trackpad detected"))
         assert not root.has("Position: 1337, 42")
@@ -227,7 +227,7 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False, use_midi=Fa
         # A regular Stop must never preselect output.
         stop.click()
         root.until(lambda: not test.disabled)
-        assert root.has("Disconnected.") and root.has("Follow iPhone")
+        assert root.has("Disconnected.") and root.has("Follow device")
         assert not setup.visible and setup.disabled
         test.click()
         root.until(lambda: root.has("Gamepad detected"))
@@ -265,7 +265,15 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False, use_midi=Fa
             for value in ("240 Hz", "Strong"):
                 picker = next(w for w in root.widgets if value in w.options.get("values", ()))
                 assert picker.visible and picker.variable.get() == "Off"
-                picker.variable.set(value)
+                if value == "240 Hz":
+                    assert picker.options["state"] == "normal"
+                    picker.variable.set("invalid")
+                    test.click()
+                    assert root.has("Enter a whole number") and not explicit.started
+                    picker.variable.set("360")
+                else:
+                    assert picker.options["state"] == "readonly"
+                    picker.variable.set(value)
         if use_midi:
             assert root.find("Preview MIDI") is test
             if host == "Windows":
@@ -285,7 +293,7 @@ def test_archive(archive: Path, host="Linux", *, use_trackpad=False, use_midi=Fa
         stop.click()
         root.until(lambda: not test.disabled)
         if selected == "Tablet":
-            assert root.find("Radial Follow smoothing").visible and root.has("240 Hz")
+            assert root.find("Radial Follow smoothing").visible and root.has("360")
         assert not masked.variable.get()
         root.close()
         assert root.closed
@@ -363,7 +371,7 @@ def test_profile(archive, host):
         root.find("Options").click()
         root.find("Use existing USB helper").options["variable"].set(True)
         next(w for w in root.widgets if w.options.get("show") == "•").variable.set("024681")
-        next(w for w in root.widgets if w.variable and w.variable.get() == "Follow iPhone").variable.set("Keyboard")
+        next(w for w in root.widgets if w.variable and w.variable.get() == "Follow device").variable.set("Keyboard")
         button = root.find("4K bindings…")
         button.click()
         dialog = root.dialog

@@ -1,32 +1,35 @@
-# OpenMobileController for Android
+# Android preview
 
-Developer preview: four landscape pads (D, F, J, K) and the same OC1 pairing code as the iOS sender. Multiple fingers can hold different pads. Each finger stays on the pad it started on until it lifts. Lifting a finger releases its key; cancellation or leaving the app releases all input. This is a companion-controlled input surface, not a USB keyboard device.
+Four pads on Android 11 or newer. **D F J K** supports chords. Each finger holds its original key until it lifts. Leaving the app releases all four keys.
+
+The Android app runs the **server**. The [desktop client](../desktop/README.md) receives input over USB. The preview only includes 4K. The other layouts are planned.
 
 ## Build
 
-Requires JDK 17+, Android SDK Platform 36, SDK Build Tools 35.0.0, `zip`, and a connected device only when you are ready to try it. No Gradle or emulator is needed.
+The [mobile source download](https://github.com/aiexr/OpenMobileController/releases/tag/mobile-v0.2.0) includes the app and build script. From the extracted folder, run the following command with JDK 17+, Android SDK Platform 36, Build Tools 35.0.0 and `zip` installed.
 
 ```sh
 bash android/build-preview.sh
-bash android/test-bridge.sh
 ```
 
-The build writes `android/.build/OpenMobileController-preview.apk` and verifies its developer-only debug signature. Use `ANDROID_HOME` or `ANDROID_SDK_ROOT` if your SDK is not in the default Mac location. Set `ANDROID_BUILD_TOOLS` to select another installed matching toolset. The test script uses only the JDK; add `--socket` on a machine allowed to open loopback sockets to also check real transport, heartbeat, and shutdown.
+The script writes a debug-signed `android/.build/OpenMobileController-preview.apk`. It looks for the SDK in `~/Library/Android/sdk` on Mac. Set `ANDROID_HOME` or `ANDROID_SDK_ROOT` for another location and `ANDROID_BUILD_TOOLS` for another installed toolset.
 
-## Connect over USB
+## Install and connect
 
-Only enable USB debugging on a device you control and trust. This preview makes no server reachable on the phone's LAN; it binds only to device IPv4 localhost. Forward one port over your attached, authorized USB device. The app must remain in the foreground.
+1. Install [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools) on the computer.
+2. Turn on USB debugging, plug in the phone and authorize your own computer.
+3. Install the APK and forward the USB connection. Skip the first command if you already installed the APK on the phone.
 
-```sh
-adb -d install -r android/.build/OpenMobileController-preview.apk
-adb -d forward tcp:47823 tcp:47823
-python3 desktop/open_controller.py --dry-run --port 47823
-```
+   ```sh
+   adb -d install -r android/.build/OpenMobileController-preview.apk
+   adb -d forward tcp:47823 tcp:47823
+   ```
 
-Open **OpenMobileController Preview** on Android and enter its six-digit code into the desktop prompt. Check for down/up pairs, including multiple simultaneous fingers. The desktop CLI's existing `--emit-keys` opt-in enables live output on supported desktop systems. Do not run iOS `iproxy` on the same port while using this bridge. When finished, remove the forward with `adb -d forward --remove tcp:47823` and turn off USB debugging if you no longer need it.
+4. Open **OpenMobileController Preview**. In the desktop client, turn on **Options → Use existing USB helper** and enter the code from the phone.
+5. Choose **Keyboard → Enable Keyboard** to play. **Follow device → Test Input** previews the keys without typing.
 
-This preview has not been installed or physically exercised. No Play Store build, Linux sender, pointer/gyro, MIDI UI, editable layouts, or wireless mode is included.
+Keep the phone app open. After reconnecting the cable, run the forwarding command again. Only one helper can use port 47823 at a time.
 
-## Linux tablet follow-up
+When finished, run `adb -d forward --remove tcp:47823` and turn off USB debugging if you no longer need it.
 
-Reuse the existing physical key bindings and layout definitions (start with [4K](../layouts/mania-4k.oclayout.json)) and keep the same OC1 authentication and release semantics. A native touch view must distinguish finger IDs, clear state on interruption, and separate input from the protocol. Linux will need its own explicit transport; `adb forward` applies to Android only. Design that transport separately before exposing a listener on anything other than loopback.
+[Android bridge checks](../docs/development.md#android)

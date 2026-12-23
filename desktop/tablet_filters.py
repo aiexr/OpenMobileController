@@ -4,23 +4,52 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 import math
+import re
 import time
 
-RATES = (120, 240, 480)
+RATE_PRESETS = (120, 240, 480)
+MAX_RATE = 1000  # Reports less than a millisecond apart are coalesced.
+RATE_ERROR = f"Enter a whole number from 1 to {MAX_RATE} Hz or choose Off."
 # Maximum trailing distance in OC2 coordinates and fraction of error retained.
-RADIAL = {"light": (12, 0.65), "strong": (30, 0.90)}
 Point = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class RadialSettings:
+    outer: float
+    retention: float
+    inner: float = 0
+    # Imported profiles measure distances in the original tablet or display area.
+    extent: Point = (9999, 9999)
+
+    def __post_init__(self):
+        if not (0 <= self.inner <= self.outer < math.inf and 0 <= self.retention <= 1
+                and all(0 < n < math.inf for n in self.extent)):
+            raise ValueError("Invalid Radial Follow radius, coefficient or area.")
+
+
+RADIAL = {"light": RadialSettings(12, 0.65), "strong": RadialSettings(30, 0.90)}
+
+
+def parse_rate(text: str) -> int:
+    text = text.strip().lower()
+    if text in ("off", "0"):
+        return 0
+    match = re.fullmatch(r"([0-9]{1,4})(?:\s*hz)?", text)
+    if not match or not 1 <= int(match[1]) <= MAX_RATE:
+        raise ValueError(RATE_ERROR)
+    return int(match[1])
 
 
 @dataclass(frozen=True)
 class TabletSettings:
     rate: int = 0
-    smoothing: str = "off"
+    smoothing: str | RadialSettings = "off"
 
     def __post_init__(self):
-        if self.rate and self.rate not in RATES:
-            raise ValueError("Unsupported tablet resampling rate.")
-        if self.smoothing != "off" and self.smoothing not in RADIAL:
+        if type(self.rate) is not int or not 0 <= self.rate <= MAX_RATE:
+            raise ValueError(RATE_ERROR)
+        if not isinstance(self.smoothing, RadialSettings) and self.smoothing != "off" and self.smoothing not in RADIAL:
             raise ValueError("Unsupported tablet smoothing setting.")
 
     @property
@@ -33,7 +62,8 @@ class TabletFilter:
 
     def __init__(self, settings: TabletSettings, emit: Callable[[str, int, int], None]):
         self.period = 1 / settings.rate if settings.rate else 0
-        self.radial = RADIAL.get(settings.smoothing)
+        self.radial = (settings.smoothing if isinstance(settings.smoothing, RadialSettings)
+                       else RADIAL.get(settings.smoothing))
         self.emit = emit
         self.reset()
 
@@ -75,11 +105,13 @@ class TabletFilter:
         self.raw = (x, y)
         target = self.raw
         if self.radial:
-            radius, retention = self.radial
+            r = self.radial
             dx, dy = self.target[0] - x, self.target[1] - y
-            distance = math.hypot(dx, dy)
-            if distance:
-                scale = min(retention, radius / distance)
+            distance = math.hypot(dx * r.extent[0] / 9999, dy * r.extent[1] / 9999)
+            if distance <= r.inner:
+                target = self.target
+            else:
+                scale = min(r.outer / distance, r.retention + (1 - r.retention) * r.inner / distance)
                 target = x + dx * scale, y + dy * scale
 
         if not self.period:

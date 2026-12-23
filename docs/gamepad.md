@@ -32,7 +32,7 @@ Choose **Air Bar** on your phone. Drag across the lanes. Swipe up for air, hold 
 
 For a compatible Windows slider reader, close other slider senders. Choose **Output → Slider I/O** on the phone, then **Air Bar → Enable Air Bar** on the desktop after entering the code. This uses the [Brokenithm shared input format](https://github.com/tindy2013/Brokenithm-Android-Server/blob/master/src/struct.h). It requires a compatible reader and does not enumerate as a physical USB HID or serial arcade controller. It sends touch on/off for 32 cells and derives six air levels from swipe height. There is no hardware pressure sensing or light feedback.
 
-The USB companion requests `OCS <code>` and expects `OK`. Follow iPhone detects `OK slider`. Each snapshot is `S XXXXXXXX YY`, with eight uppercase hex digits for 32 cells starting at the upper right and two for the six low-to-high air bits. Heartbeats use `P`. Reset (`R`) and disconnect clear player input.
+The USB companion requests `OCS <code>` and expects `OK`. Follow device detects `OK slider`. Each snapshot is `S XXXXXXXX YY`, with eight uppercase hex digits for 32 cells starting at the upper right and two for the six low-to-high air bits. Heartbeats use `P`. Reset (`R`) and disconnect clear player input.
 
 ## Command line (optional)
 

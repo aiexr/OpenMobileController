@@ -32,7 +32,7 @@ class Button(Widget):
 
 
 class ModePicker(Widget):
-    def __init__(self, modes, play, *, mode="Follow iPhone"):
+    def __init__(self, modes, play, *, mode="Follow device"):
         super().__init__()
         self.modes = modes
         self.mode = mode
@@ -63,7 +63,7 @@ class Window(Widget):
         pass
 
 
-def fixture(modes, *, mode="Follow iPhone", live_enabled=False):
+def fixture(modes, *, mode="Follow device", live_enabled=False):
     play = Button("Preview only", disabled=not live_enabled, mapped=False)
     picker = ModePicker(modes, play, mode=mode)
     demo = Button("Try without a phone", mapped=False)
@@ -73,8 +73,8 @@ def fixture(modes, *, mode="Follow iPhone", live_enabled=False):
 
 
 class PackageAcceptanceTests(TestCase):
-    windows = ("Follow iPhone", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad", "Air Bar", "Orbit")
-    linux = ("Follow iPhone", "Keyboard", "Trackpad", "Gamepad")
+    windows = ("Follow device", "Keyboard", "Trackpad", "Tablet", "MIDI", "Gamepad", "Air Bar", "Orbit")
+    linux = ("Follow device", "Keyboard", "Trackpad", "Gamepad")
 
     def check(self, root, host):
         check_packaged_window(root, SimpleNamespace(Combobox=ModePicker, Button=Button), host)

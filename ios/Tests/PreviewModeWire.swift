@@ -55,7 +55,7 @@ enum PreviewModeWire {
         var streams: [[String: String]] = []
         for (name, mode, frames) in cases {
             guard case .accepted(let detected) = mode.pairing(auto, code: code) else {
-                fatalError("The phone rejected Follow iPhone in \(name)")
+                fatalError("The phone rejected Follow device in \(name)")
             }
             // Use the same phone pairing implementation as the app, including
             // delayed reply until an exact code/frame arrives.

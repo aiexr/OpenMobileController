@@ -27,7 +27,7 @@ selection before changing permissions. Accessibility will not fix pairing.
 
 | What you have | How to test |
 | --- | --- |
-| Desktop and iPhone builds that both include Follow iPhone | Select **Follow iPhone → Test Input**. Change layouts on the phone, then choose **Test Input** again to reuse the masked code. Follow iPhone never enables live output. |
+| Desktop and iPhone builds that both include Follow device | Select **Follow device → Test Input**. Change layouts on the phone, then choose **Test Input** again to reuse the masked code. Follow device never enables live output. |
 | New desktop companion, no phone | Click **Options → Try without a phone**. It previews a sample Keyboard input, then a Trackpad reconnect, without opening USB or sending input to another app. |
 
 ## Scripted check from source (no phone or desktop window)

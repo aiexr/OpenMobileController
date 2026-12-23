@@ -13,7 +13,7 @@ import sys
 import time
 import warnings
 
-from tablet_filters import RADIAL, RATES, TabletFilter, TabletSettings
+from tablet_filters import MAX_RATE, RADIAL, TabletFilter, TabletSettings
 
 LOOPBACK = "127.0.0.1"
 DEFAULT_PORT = 47823
@@ -801,7 +801,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--emit-keys", action="store_true", help="Opt into real local input on supported hosts.")
     mode.add_argument("--emit-pointer", choices=("trackpad", "tablet"), help="Opt into live local pointer output on macOS, Windows or Linux (Trackpad only on Linux).")
     mode.add_argument("--pointer", choices=("trackpad", "tablet"), help="Preview an OC2 pointer session without emitting OS input.")
-    parser.add_argument("--tablet-hz", type=int, choices=RATES, help="Temporal resampling target in Hz (default off).")
+    parser.add_argument("--tablet-hz", type=int, help=f"Temporal resampling target in Hz, 1–{MAX_RATE} (default off).")
     parser.add_argument("--tablet-smoothing", choices=tuple(RADIAL), help="Radial Follow strength (default off).")
     mode.add_argument("--emit-midi", action="store_true", help="Send notes to CoreMIDI on macOS or a Windows MIDI output.")
     mode.add_argument("--list-midi-ports", action="store_true", help="List Windows MIDI outputs.")
@@ -815,6 +815,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--idle-timeout", type=float, default=15.0, help="Seconds without a frame before disconnection (default: 15).")
     args = parser.parse_args(argv)
     pointer_mode = args.pointer or args.emit_pointer
+    if args.tablet_hz is not None and not 1 <= args.tablet_hz <= MAX_RATE:
+        parser.error(f"--tablet-hz must be between 1 and {MAX_RATE}")
     if (args.tablet_hz or args.tablet_smoothing) and pointer_mode != "tablet":
         parser.error("Tablet filters require --pointer tablet or --emit-pointer tablet")
     if not 1 <= args.port <= 65535:

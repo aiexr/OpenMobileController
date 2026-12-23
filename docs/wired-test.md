@@ -19,9 +19,9 @@ This prototype supports `KeyA` through `KeyZ` and `Space`. The companion release
 
 ### MIDI
 
-The MIDI layout answers a valid `OC1` or preview `OCA` request with `OK midi`. Only MIDI and Follow iPhone preview accept that response. A note uses `D Piano60` or `D Drum36` for press and the corresponding `U` for release. Pitches are decimal 0–127 without leading zeros. Heartbeat and reset work as above. Changing instruments or transposing while holding notes sends `R` without re-pairing. Desktop MIDI also accepts the older keyboard handshake and translates physical keys separately.
+The MIDI layout answers a valid `OC1` or preview `OCA` request with `OK midi`. Only MIDI and Follow device preview accept that response. A note uses `D Piano60` or `D Drum36` for press and the corresponding `U` for release. Pitches are decimal 0–127 without leading zeros. Heartbeat and reset work as above. Changing instruments or transposing while holding notes sends `R` without re-pairing. Desktop MIDI also accepts the older keyboard handshake and translates physical keys separately.
 
-Orbit uses `OCT <code>` with `OK`, or `OK orbit` for Follow iPhone. A snapshot has up to ten `T id x y` lines followed by `F`. IDs are unique digits 0–9 and stay assigned until lift. Coordinates run from 0 to 9999 across the square around the circle. Omitted fingers lift when the snapshot ends. A lone `F` lifts all fingers. `R` clears contacts. Between snapshots, `P` refreshes stationary contacts every 33 ms.
+Orbit uses `OCT <code>` with `OK`, or `OK orbit` for Follow device. A snapshot has up to ten `T id x y` lines followed by `F`. IDs are unique digits 0–9 and stay assigned until lift. Coordinates run from 0 to 9999 across the square around the circle. Omitted fingers lift when the snapshot ends. A lone `F` lifts all fingers. `R` clears contacts. Between snapshots, `P` refreshes stationary contacts every 33 ms.
 
 ## What to measure
 

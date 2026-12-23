@@ -2,54 +2,51 @@
 
 # OpenMobileController
 
-Use your iPhone or iPad as a wired controller for rhythm games, or as a MIDI keyboard and drum pad for [FL Studio](desktop/README.md#midi-in-fl-studio).
+Use your iPhone or iPad as a wired controller for your computer.
 
-<img src="docs/media/ios-4k.png" width="820" alt="Four rhythm game keys on an iPhone">
+<img src="docs/media/ios-4k.png" width="820" alt="4K layout with D, F, J and K pads on iPhone">
+
+## Features
+
+- **Rhythm games** — 4K, 7K, Taiko, IIDX, SDVX and [Air Bar](docs/gamepad.md#air-bar), each with its own key bindings
+- **[Gamepad](docs/gamepad.md#arcade-layouts)** — dual sticks, analog SDVX lasers and IIDX scratch on Windows and Linux
+- **[Tablet](desktop/README.md#trackpad-and-tablet-on-macos-and-windows)** — aim in osu! with Apple Pencil on iPad. Adjust the active area and [import OpenTabletDriver settings](desktop/README.md#import-opentabletdriver-settings) on Mac or Windows
+- **[MIDI](desktop/README.md#midi-in-fl-studio)** — piano with octave buttons and a resizable drum grid for FL Studio on Mac and Windows
+- **[Trackpad](desktop/README.md#trackpad-and-tablet-on-macos-and-windows)** — tap to click, scroll with two fingers or aim by tilting your phone
+- **[Orbit](desktop/README.md#orbit)** — multitouch for circular playfields on Windows (experimental, requires an iOS build from source)
+
+**Online play** — Tablet mode hasn’t been tested while playing osu! online. None of the modes have been reviewed or tested with anti-cheat software, so compatibility is unknown.
 
 ## Installation
 
-- **iPhone or iPad (iOS 16+)** — [Open in TestFlight](https://testflight.apple.com/join/wZzAumdm) or [build the app in Xcode](ios/README.md#build).
-- **Mac, Windows or Linux** — [Run the desktop app from source](desktop/README.md#desktop-app) with Python 3.10 or newer, Tk and the USB helper (`iproxy`).
+The mobile app sends your input. The desktop client connects to it over USB.
 
-A full **Android input client** is planned. The [developer preview](android/README.md) only supports four keys (D, F, J, K). You’ll need to build it from source and enable USB debugging.
+| Device | What to install |
+| --- | --- |
+| **Phone or tablet · Server** | [TestFlight for iPhone and iPad](https://testflight.apple.com/join/wZzAumdm) (iOS 16+) or [mobile source](https://github.com/aiexr/OpenMobileController/releases/tag/mobile-v0.2.0) |
+| **Computer · Client** | [Download the desktop client](https://github.com/aiexr/OpenMobileController/releases/download/desktop-v0.2.0/OpenMobileController-Desktop.zip) for Mac, Windows or Linux. Requires Python 3.10+ and Tk. |
 
-## Playing a game
+**Android 11+** — The [Android preview](android/README.md) supports D, F, J and K over ADB. It requires a source build and USB debugging. More layouts are planned.
 
-**Playing online?** Tablet mode hasn’t been tested while playing osu! online. None of the input modes have been reviewed or tested with anti-cheat software, so it’s unclear whether they’ll trigger it.
+### Start the desktop client
 
-1. Open both apps and plug your phone into your computer. Tap **Trust** if asked.
-2. Pick a layout on your phone. The one above is **4K**.
-3. Choose **Keyboard** on your computer, enter the code from your phone and click **Enable Keyboard**. Switch back to your game.
+For iPhone and iPad, [install `iproxy`](desktop/README.md#desktop-app) on your computer. On Mac, run `brew install libusbmuxd`.
 
-The four lanes start out as **D F J K**. Tap **Edit bindings** in the top bar, pick a lane and choose its new key. Tap **Save**. Each layout remembers its own keys. On TestFlight build 13, tap **4K → Edit bindings**.
+Unzip the desktop client and run the following command from the extracted folder.
 
-For **Air Bar**, slide across the 16 lanes and swipe up for air. Hold your finger there to sustain it, then swipe down to land.
+| Mac or Linux | Windows |
+| --- | --- |
+| `python3 open-mobile-controller-monitor.pyz` | `py -3 open-mobile-controller-monitor.pyz` |
 
-For analog [SDVX lasers or IIDX scratch](docs/gamepad.md#arcade-layouts), open the layout settings and choose **Output → Controller** on your phone and **Gamepad** on your computer. Live controller output works on Windows and Linux.
+### Connect over USB
 
-For games with a circular playfield and touchscreen support, try [**Orbit**](desktop/README.md#orbit). Choose it on both devices, then open **Display Area** on Windows and draw a square around the circle. Orbit sends each finger as a separate touch. It’s experimental and currently requires an iOS build from source.
+1. Plug in your phone or tablet, unlock it and open OpenMobileController. Tap **Trust** if prompted.
+2. Enter the six-digit code from the mobile app in the desktop client.
+3. For **4K**, choose **Keyboard → Enable Keyboard** on the computer. For **Tablet** or **MIDI**, select the same mode on both devices and click **Enable Tablet** or **Enable MIDI**.
 
-## Playing in FL Studio
+**4K** defaults to **D F J K**. To change a key, tap **4K → Edit bindings** on TestFlight build 13. Newer source builds put **Edit bindings** in the top bar.
 
-MIDI output works on Windows and Mac.
-
-Choose **MIDI** on both devices. On Windows, [select a virtual MIDI port](desktop/README.md#midi-in-fl-studio). Enter the pairing code and click **Enable MIDI**. In FL Studio, enable that port under **Options → MIDI settings → Input**. On Mac, look for **OpenMobileController MIDI**.
-
-Select an instrument in the Channel Rack and play it from **Piano**. Tap **− Oct** to go down an octave.
-
-For **Drums**, tap **4 × 4** to change the number of rows and columns. If you’re using FPC, [map the pads](desktop/README.md#midi-in-fl-studio) starting at the bottom left.
-
-## Playing osu! with Apple Pencil
-
-**Tablet** mode is designed for **Apple Pencil on iPad**. You can use it to aim in osu! on a Mac or Windows PC. A finger works too, including on iPhone.
-
-Choose **Tablet** on both devices. On your iPad, **Tablet Area** sets how far you move the Pencil. On your computer, **Display Area** sets which part of the screen you can reach. Enter the pairing code and click **Enable Tablet**.
-
-If your iPad and Pencil support hover, turn on **Follow Pencil hover** in the Tablet settings to aim without touching the screen. Touching down holds the left mouse button until you lift the Pencil.
-
-If the cursor looks choppy, try **Temporal**. If it shakes when you hold still, try **Radial Follow**. These [optional filters](desktop/README.md#tablet-filters) are based on ideas from [shmkle](https://github.com/shmkle/TemporalResampler) and [AbstractQbit](https://github.com/AbstractQbit/AbstractOTDPlugins/tree/master/RadialFollow) for OpenTabletDriver.
-
-[More controls](docs/output-modes.md) · [Handbook](docs/index.md)
+[All input modes](docs/output-modes.md) · [USB setup](docs/usb-quickstart.md) · [Build from source](desktop/README.md#desktop-app)
 
 ## License
 

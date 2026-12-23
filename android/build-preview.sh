@@ -19,7 +19,10 @@ mkdir -p "$tmp/classes" "$tmp/dex"
 javac --release 8 -classpath "$platform" -d "$tmp/classes" src/org/opencontroller/android/*.java
 (cd "$tmp/classes" && jar cf "$tmp/classes.jar" .)
 "$tools/d8" --min-api 30 --lib "$platform" --output "$tmp/dex" "$tmp/classes.jar"
-"$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml -o "$tmp/unsigned.apk"
+mkdir -p "$tmp/res/drawable-nodpi"
+cp ../ios/Assets.xcassets/AppIcon.appiconset/OpenMobileController.png "$tmp/res/drawable-nodpi/controller.png"
+"$tools/aapt2" compile --dir "$tmp/res" -o "$tmp/resources.zip"
+"$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml -o "$tmp/unsigned.apk" "$tmp/resources.zip"
 (cd "$tmp/dex" && zip -q -D "$tmp/unsigned.apk" classes.dex)
 "$tools/zipalign" -f 4 "$tmp/unsigned.apk" "$tmp/aligned.apk"
 if [[ ! -f "$out/debug.keystore" ]]; then

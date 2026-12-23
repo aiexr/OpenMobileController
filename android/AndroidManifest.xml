@@ -1,8 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.opencontroller.android">
+    package="org.opencontroller.android" android:versionCode="1" android:versionName="0.1.0-preview">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="OpenMobileController Preview" android:theme="@android:style/Theme.Material.NoActionBar"
+    <application android:label="OpenMobileController Preview" android:icon="@drawable/controller"
+        android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:supportsRtl="true">
         <activity android:name=".ControllerActivity" android:exported="true" android:screenOrientation="sensorLandscape">
             <intent-filter>

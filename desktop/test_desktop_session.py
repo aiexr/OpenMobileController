@@ -364,7 +364,7 @@ class DesktopSessionTests(TestCase):
                 session.usb_connected.set()
                 message = gui.session_status_after(session, ConnectionResetError())
                 self.assertIn("USB helper answered", message)
-                self.assertIn("iPhone didn't pair", message)
+                self.assertIn("device didn't pair", message)
                 self.assertIn(f"select {phone_mode}", message)
                 self.assertIn("re-enter the six-digit code", message)
                 self.assertNotIn("Trackpad", message)
@@ -373,7 +373,7 @@ class DesktopSessionTests(TestCase):
         session = gui.DesktopSession(live=False, manual=True, mode="tablet")
         session.paired.set()
         message = gui.session_status_after(session, gui.PointerModeMismatch("Pointer modes do not match."))
-        for text in ("computer", "iPhone", "Trackpad", "Tablet", "reconnect"):
+        for text in ("computer", "device", "Trackpad", "Tablet", "reconnect"):
             self.assertIn(text, message)
 
     def test_successful_pair_closes_and_surfaces_disconnect(self):
@@ -386,7 +386,7 @@ class DesktopSessionTests(TestCase):
         conn.sendall.assert_called_once_with(b"OC1 012345\n")
         self.assertTrue(session.paired.is_set())
         self.assertEqual(session.last_input_status(), "A released")
-        self.assertIn("iPhone disconnected", gui.session_status_after(session, None))
+        self.assertIn("Device disconnected", gui.session_status_after(session, None))
         self.assertIn("stopped responding", gui.session_status_after(session, TimeoutError()))
 
     def test_access_block_points_to_test_input(self):
@@ -399,6 +399,7 @@ class DesktopSessionTests(TestCase):
 
     def test_permission_request_only_opens_settings_when_denied(self):
         with (
+            mock.patch.object(gui.sys, "executable", "/usr/local/bin/python3"),
             mock.patch.object(gui, "request_mac_keyboard_access", return_value=False) as request,
             mock.patch.object(gui.subprocess, "Popen") as open_settings,
         ):
@@ -410,6 +411,19 @@ class DesktopSessionTests(TestCase):
         self.assertIn("OpenMobileController", message)
         self.assertIn("Python launcher", message)
         self.assertIn("Test Input", message)
+        for name in ("Python", "OpenMobileController"):
+            bundle = f"/Applications/{name}.app"
+            with (
+                self.subTest(name=name),
+                mock.patch.object(gui.sys, "executable", f"{bundle}/Contents/MacOS/{name}"),
+                mock.patch.object(gui, "request_mac_keyboard_access", return_value=False),
+                mock.patch.object(gui.subprocess, "Popen"),
+            ):
+                hint = gui.request_input_control()
+                self.assertIn(f"enable {name}.", hint)
+                self.assertIn("click +", hint)
+                self.assertIn(bundle + "\n", hint)
+                self.assertIn("Test Input", hint)
         with (
             mock.patch.object(gui, "request_mac_keyboard_access", return_value=True),
             mock.patch.object(gui.subprocess, "Popen") as open_settings,

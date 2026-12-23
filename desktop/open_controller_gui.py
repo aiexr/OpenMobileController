@@ -1,4 +1,4 @@
-"""Pair an iPhone over USB and test or play with OpenMobileController."""
+"""Pair a phone or tablet over USB and test or play with OpenMobileController."""
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager, nullcontext
@@ -15,10 +15,11 @@ import time
 
 import air_bar
 import orbit
+import otd_profile
 from display_area import DisplayArea, edit_area
 import open_controller_gamepad as gamepad
 from rhythm_profile import Profile, edit_profile
-from tablet_filters import RADIAL, RATES, TabletSettings
+from tablet_filters import RADIAL, RATE_PRESETS, TabletSettings, parse_rate
 from open_controller import (
     DEFAULT_MIDI_SETTINGS, DEFAULT_PORT, LOOPBACK, MIDI_BASE_MAX, PAIR_TIMEOUT, PAIR_TOKEN,
     midi_note, windows_midi, windows_midi_ports,
@@ -28,12 +29,13 @@ from open_controller import (
 )
 
 
+AUTO_LABEL = "Follow device"
 PHONE_MODE_LABELS = {"orbit": "Orbit", "slider": "Air Bar", "midi": "MIDI", "keyboard": "Keyboard", "trackpad": "Trackpad", "tablet": "Tablet", "gamepad": "Gamepad"}
 AUTO_REPLIES = {f"OK {mode}".encode("ascii"): mode for mode in PHONE_MODE_LABELS}
 
 
 class DiscoveryUnavailable(ProtocolError):
-    """Follow iPhone closed or returned a legacy OK without a mode."""
+    """Follow device closed or returned a legacy OK without a mode."""
 
 
 class Cancelled(Exception):
@@ -58,7 +60,7 @@ def session_status_after(session: DesktopSession, error: Exception | None) -> st
     if isinstance(error, CoreMIDIError):
         return f"{error} Use Preview MIDI to test the phone connection without sending notes."
     if session.paired.is_set() and isinstance(error, PointerModeMismatch):
-        return "Pointer modes do not match. Select the same Trackpad or Tablet mode on your computer and iPhone, then reconnect."
+        return "Pointer modes do not match. Select the same Trackpad or Tablet mode on your computer and mobile device, then reconnect."
     if not session.paired.is_set() and (
         isinstance(error, ProtocolError) or (session.usb_connected.is_set() and isinstance(error, OSError))
     ):
@@ -67,7 +69,7 @@ def session_status_after(session: DesktopSession, error: Exception | None) -> st
         if session.keyboard_test:
             return "Keyboard test failed. Check the six-digit code, USB cable and 4K layout. Select Keyboard manually to retry."
         if session.mode == "auto":
-            return "Could not read the phone’s mode. Check the code and unlock the iPhone. With an older iPhone app, choose the mode manually."
+            return "Could not detect the layout. Check the code, unlock your device or choose the mode manually."
         mode = {
             "keyboard": "a button layout", "midi": "MIDI or a button layout",
             "gamepad": "Gamepad or Controller output in IIDX or SDVX",
@@ -76,14 +78,14 @@ def session_status_after(session: DesktopSession, error: Exception | None) -> st
         if session.mode in ("trackpad", "tablet"):
             mode += " (Trackpad and Tablet must match on both devices)"
         return (
-            "The USB helper answered, but OpenMobileController on your iPhone didn't pair. "
-            f"Unlock your iPhone, open OpenMobileController, select {mode}, and re-enter the six-digit code. "
+            "The USB helper answered, but OpenMobileController on your device didn't pair. "
+            f"Unlock your device, open OpenMobileController, select {mode}, and re-enter the six-digit code. "
             "If it still won't pair, try reconnecting the USB cable."
         )
     if session.paired.is_set() and (error is None or isinstance(error, ConnectionError)):
-        return "iPhone disconnected. Unlock it, check the cable, and reconnect."
+        return "Device disconnected. Unlock it, check the cable, and reconnect."
     if isinstance(error, TimeoutError) and session.paired.is_set():
-        return "The iPhone stopped responding. Bring OpenMobileController to the front and reconnect."
+        return "The device stopped responding. Bring OpenMobileController to the front and reconnect."
     if error:
         return str(error)
     return "Disconnected."
@@ -95,6 +97,12 @@ def request_input_control() -> str:
     if granted:
         return "Input control allowed."
     subprocess.Popen(["/usr/bin/open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"])
+    bundle = next((p for p in Path(sys.executable).parents if p.suffix == ".app"), None)
+    if bundle and bundle.name in ("Python.app", "OpenMobileController.app"):
+        return (
+            f"In Accessibility, enable {bundle.stem}. If it’s missing, click +, press ⇧⌘G and enter "
+            f"{bundle}\nTest Input needs no permission."
+        )
     return (
         "In System Settings → Privacy & Security → Accessibility, enable OpenMobileController "
         "(or the Python launcher when running from source), then return and try Enable again. "
@@ -354,7 +362,7 @@ class DesktopSession:
 
     def run(self, token: str) -> None:
         if not PAIR_TOKEN.fullmatch(token):
-            raise ValueError("Enter the six-digit code from your iPhone.")
+            raise ValueError("Enter the six-digit code from your phone or tablet.")
         with ExitStack() as cleanup:
             pointer_mode = self.mode in ("trackpad", "tablet")
             pointer = cleanup.enter_context(live_pointer_output(self.mode)) if pointer_mode and self.live else None
@@ -509,7 +517,7 @@ def main() -> int:
     access_status = tk.StringVar()
     manual = tk.BooleanVar(value=False)
     host = platform.system()
-    modes = {"Follow iPhone": "auto", "Keyboard": "keyboard"}
+    modes = {AUTO_LABEL: "auto", "Keyboard": "keyboard"}
     if host in ("Darwin", "Windows", "Linux"):
         modes["Trackpad"] = "trackpad"
     if host in ("Darwin", "Windows"):
@@ -519,9 +527,9 @@ def main() -> int:
     if host == "Windows":
         modes["Air Bar"] = "slider"
         modes["Orbit"] = "orbit"
-    mode = tk.StringVar(value="Follow iPhone")
+    mode = tk.StringVar(value=AUTO_LABEL)
     areas: dict[str, DisplayArea | None] = {}
-    rates = {"Off": 0, **{f"{hz} Hz": hz for hz in RATES}}
+    rates = ("Off", *(f"{hz} Hz" for hz in RATE_PRESETS))
     strengths = {"Off": "off", **{name.title(): name for name in RADIAL}}
     rate = tk.StringVar(value="Off")
     strength = tk.StringVar(value="Off")
@@ -537,7 +545,7 @@ def main() -> int:
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="opencontroller-usb")
 
     def reset_status() -> None:
-        status.set("Enter the six-digit code from your iPhone or iPad."
+        status.set("Enter the six-digit code from your phone or tablet."
                    if manual.get() or find_proxy() else usb_setup_hint(host))
 
     def show_running(title: str) -> None:
@@ -609,11 +617,11 @@ def main() -> int:
         nonlocal session, future
         if closing or demo is not None or future is not None:
             return
-        if keyboard_test and (retry_button.instate(["disabled"]) or mode.get() != "Follow iPhone"):
+        if keyboard_test and (retry_button.instate(["disabled"]) or mode.get() != AUTO_LABEL):
             return
         token = code.get().strip()
         if not PAIR_TOKEN.fullmatch(token):
-            status.set("Enter the six-digit code from your iPhone.")
+            status.set("Enter the six-digit code from your phone or tablet.")
             entry.focus_set()
             return
         output_mode = modes[mode.get()]
@@ -637,7 +645,7 @@ def main() -> int:
                 live=live, manual=manual.get(), mode=output_mode,
                 midi_settings=midi_settings, midi_port=midi_ports.get(port_label.get()), keyboard_test=keyboard_test,
                 profile=profile if output_mode == "keyboard" else None,
-                tablet_settings=(TabletSettings(rates[rate.get()], strengths[strength.get()])
+                tablet_settings=(TabletSettings(parse_rate(rate.get()), strengths[strength.get()])
                                  if output_mode == "tablet" else TabletSettings()),
             )
         except (OSError, ValueError) as exc:
@@ -645,7 +653,7 @@ def main() -> int:
             return
         show_running("Live input" if live else "Input preview")
         show_input("")
-        status.set("Starting MIDI and connecting to iPhone…" if live and output_mode == "midi" else "Connecting to iPhone…")
+        status.set("Starting MIDI and connecting…" if live and output_mode == "midi" else "Connecting over USB…")
         future = executor.submit(session.run, token)
 
     def start_demo() -> None:
@@ -794,7 +802,7 @@ def main() -> int:
                 else:
                     status.set("Connected for testing. No input will be sent.")
             elif session.usb_connected.is_set() and not session.cancel.is_set():
-                status.set("USB helper connected. Waiting for the iPhone…")
+                status.set("USB helper connected. Waiting for the device…")
         if closing and future is None:
             root.destroy()
         else:
@@ -826,12 +834,14 @@ def main() -> int:
     tablet_widgets = []
     if "Tablet" in modes:
         for column, (title, variable, choices) in enumerate((
-            ("Temporal resampling", rate, rates), ("Radial Follow smoothing", strength, strengths),
+            ("Temporal resampling (Hz)", rate, rates), ("Radial Follow smoothing", strength, strengths),
         )):
             label = ttk.Label(fields, text=title)
             label.grid(row=2, column=column, sticky="w", pady=(12, 0))
             picker = ttk.Combobox(fields, textvariable=variable, values=tuple(choices),
-                                  width=16 if column == 0 else 20, state="readonly")
+                                  width=16 if column == 0 else 20, state="normal" if variable is rate else "readonly")
+            if variable is strength:
+                strength_picker = picker
             picker.grid(row=3, column=column, sticky="ew", padx=(0, 16 if column == 0 else 0), pady=(4, 0))
             tablet_widgets.extend((label, picker))
 
@@ -857,7 +867,33 @@ def main() -> int:
     area_row.columnconfigure(0, weight=1)
     area_label = ttk.Label(area_row)
     area_label.grid(row=0, column=0, sticky="w")
+    area_label.configure(wraplength=190)
     ttk.Button(area_row, text="Display Area…", command=choose_area).grid(row=0, column=1)
+
+    def import_tablet():
+        def apply(selected, use_area):
+            if selected.rate is not None:
+                rate.set(f"{selected.rate} Hz")
+            if selected.radial is not None:
+                strengths["Imported"] = selected.radial
+                strength_picker.configure(values=tuple(strengths))
+                strength.set("Imported")
+            if use_area:
+                areas["Tablet"] = None if selected.area == DisplayArea.full(screen) else selected.area
+            update_mode()
+            show_input("")
+            status.set("OpenTabletDriver settings applied to Tablet.")
+
+        try:
+            screen = orbit.screen_size(root)
+            otd_profile.import_settings(root, screen, apply)
+        except (OSError, ValueError) as exc:
+            status.set(f"Couldn’t import settings. {exc}")
+
+    if "Tablet" in modes:
+        import_button = ttk.Button(area_row, text="Import OTD…", command=import_tablet)
+        import_button.grid(row=0, column=2, padx=(8, 0))
+        tablet_widgets.append(import_button)
 
     mode_help = tk.StringVar()
     help_label = ttk.Label(frame, textvariable=mode_help, wraplength=400)
@@ -1001,7 +1037,7 @@ def main() -> int:
             profile_row.grid_remove()
         is_midi = chosen == "MIDI"
         is_gamepad = chosen == "Gamepad"
-        is_auto = chosen == "Follow iPhone"
+        is_auto = chosen == AUTO_LABEL
         preview_only = is_auto or (is_gamepad and host not in ("Windows", "Linux"))
         if preview_only:
             play_button.grid_remove()
@@ -1012,7 +1048,7 @@ def main() -> int:
         play_button.configure(text="Preview only" if preview_only else f"Enable {chosen}", default="active")
         play_button.state(["disabled" if preview_only else "!disabled"])
         mode_help.set({
-            "Follow iPhone": "",
+            AUTO_LABEL: "",
             "Keyboard": (f"4K · {profile.name}: {' / '.join(profile.keys)}\n"
                          "Select 4K on the phone. Only D, F, J and K are remapped; other keys are ignored."
                          if profile else "On the phone, choose a pad or arcade layout."),

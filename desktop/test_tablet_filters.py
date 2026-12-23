@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import call, patch
 
 from open_controller import ProtocolError, main, run_pointer_session
-from tablet_filters import TabletSettings
+from tablet_filters import TabletSettings, parse_rate
 
 
 class TimedPhone:
@@ -31,6 +31,22 @@ class TimedPhone:
 
 
 class TabletTests(unittest.TestCase):
+    def test_typed_rates_and_presets(self):
+        for value, expected in (("Off", 0), ("0", 0), ("1", 1), (" 144 ", 144),
+                                ("240 Hz", 240), ("360hz", 360), ("1000 HZ", 1000)):
+            self.assertEqual(TabletSettings(parse_rate(value)).rate, expected)
+        for value in ("", "Hz", "-1", "60.5", "1e2", "1001", "120 Hz Hz"):
+            with self.assertRaises(ValueError):
+                parse_rate(value)
+        for value in (-1, 1001, 250.5, True):
+            with self.assertRaises(ValueError):
+                TabletSettings(value)
+
+    def test_custom_rate_drives_interpolation(self):
+        self.play([(0, b"A 0 0\n"), (1/60, b"A 600 0\n"), (0.1, b"")],
+                  TabletSettings(parse_rate("360 Hz")))
+        self.assertEqual(self.events, [("A", x, 0) for x in range(0, 601, 100)])
+
     def play(self, packets, settings=TabletSettings(240), timeout=1, emit=None):
         self.phone = TimedPhone(packets)
         self.events = []
@@ -101,6 +117,8 @@ class TabletTests(unittest.TestCase):
                 patch("sys.stderr"), patch("builtins.print") as log:
             with self.assertRaises(SystemExit):
                 main(["--pointer", "trackpad", "--tablet-hz", "240"])
+            with self.assertRaises(SystemExit):
+                main(["--pointer", "tablet", "--tablet-hz", "1001"])
             prompt.assert_not_called()
             connect.assert_not_called()
             connection = connect.return_value.__enter__.return_value
