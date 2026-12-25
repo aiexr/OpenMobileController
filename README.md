@@ -56,5 +56,3 @@ Tablet and MIDI output work on Mac and Windows. [All supported outputs](desktop/
 [LGPL-3.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 Coding agents helped develop OpenMobileController.
-
-<a href="https://ko-fi.com/aiexr"><img src="docs/media/ko-fi.png" width="145" alt="Support OpenMobileController on Ko-fi"></a>
